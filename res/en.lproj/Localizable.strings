@@ -65,6 +65,7 @@
 "info.text" = "%1$@\n%2$@\n%3$d × %4$d, %5$@\n%6$.0f frames/s, %7$.0f KB/s\nRound trip: %8$@\nReceived: %9$@\nH.264: %10$@";
 "info.h264Hardware" = "hardware, %.1f ms/frame";
 "info.h264Software" = "software, %.1f ms/frame";
+"info.h264HardwareError" = " (hardware: error %d)";
 "info.h264Offered" = "offered, no video yet";
 "info.h264Off" = "off";
 "info.continuous" = "continuous";

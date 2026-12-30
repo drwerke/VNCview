@@ -36,6 +36,10 @@ static struct {
     void (*Invalidate)(SessionRef);
 } vt;
 
+// Why the hardware decoder was last given up, for the information panel (see vv_h264.h). Written by the
+// network thread, read by the UI: a plain int is enough for a number that is only shown.
+static volatile int last_error;
+
 static int load(void)
 {
     static int state; // 0: not tried, 1: loaded, -1: not there
@@ -51,6 +55,8 @@ static int load(void)
         vt.Invalidate = dlsym(lib, "VTDecompressionSessionInvalidate");
     }
     state = vt.Create && vt.Decode && vt.Wait && vt.Invalidate ? 1 : -1;
+    if (state < 0)
+        last_error = VV_H264_HW_NOT_LOADED;
     return state > 0;
 }
 
@@ -124,8 +130,10 @@ static int open_session(vt_dec *d)
     CFRelease(ext);
     CFRelease(atoms);
     CFRelease(data);
-    if (st || !d->format)
+    if (st || !d->format) {
+        last_error = VV_H264_HW_FORMAT;
         return -1;
+    }
 
     int pixels = kCVPixelFormatType_32BGRA;
     CFNumberRef number = CFNumberCreate(NULL, kCFNumberIntType, &pixels);
@@ -138,8 +146,10 @@ static int open_session(vt_dec *d)
     CFRelease(attributes);
     CFRelease(surface);
     CFRelease(number);
-    if (st)
+    if (st || !d->session) {
         d->session = NULL;
+        last_error = st ? (int)st : VV_H264_HW_FORMAT;
+    }
     return d->session ? 0 : -1;
 }
 
@@ -204,16 +214,20 @@ static int vt_decode(void *dec, const uint8_t *data, size_t len)
             continue;
         int type = u[0] & 31;
         if (type == 7) {
-            if (n < 4 || n > MAX_SPS)
+            if (n < 4 || n > MAX_SPS) {
+                last_error = VV_H264_HW_PARAMETERS;
                 return VV_H264_UNAVAILABLE;
+            }
             if (n != d->sps_len || memcmp(d->sps, u, n)) {
                 memcpy(d->sps, u, n);
                 d->sps_len = n;
                 changed = 1;
             }
         } else if (type == 8) {
-            if (n > MAX_PPS)
+            if (n > MAX_PPS) {
+                last_error = VV_H264_HW_PARAMETERS;
                 return VV_H264_UNAVAILABLE;
+            }
             if (n != d->pps_len || memcmp(d->pps, u, n)) {
                 memcpy(d->pps, u, n);
                 d->pps_len = n;
@@ -254,7 +268,10 @@ static int vt_decode(void *dec, const uint8_t *data, size_t len)
         CFRelease(sample);
     if (block)
         CFRelease(block);
-    return !st && !d->status && d->image ? VV_H264_PICTURE : VV_H264_ERROR;
+    if (!st && !d->status && d->image)
+        return VV_H264_PICTURE;
+    last_error = st ? (int)st : d->status ? (int)d->status : VV_H264_HW_NO_PICTURE;
+    return VV_H264_ERROR;
 }
 
 static int vt_draw(void *dec, uint32_t *dst, int stride, int w, int h)
@@ -266,8 +283,10 @@ static int vt_draw(void *dec, uint32_t *dst, int stride, int w, int h)
         // a stream that declares a picture much larger than its rectangle is refused, as the software decoder does
         // (the hardware decoder itself stops at its level limit, 1920x1088 on these devices)
         CVPixelBufferGetWidth(img) > (size_t)w + 64 || CVPixelBufferGetHeight(img) > (size_t)h + 64 ||
-        CVPixelBufferLockBaseAddress(img, kCVPixelBufferLock_ReadOnly))
+        CVPixelBufferLockBaseAddress(img, kCVPixelBufferLock_ReadOnly)) {
+        last_error = VV_H264_HW_PICTURE;
         return -1;
+    }
     const uint8_t *from = CVPixelBufferGetBaseAddress(img);
     size_t row = CVPixelBufferGetBytesPerRow(img);
     for (int j = 0; j < h; j++) // memcpy: this memory is slow to read in small pieces
@@ -284,8 +303,11 @@ const vv_h264_decoder *vv_h264_hardware(void)
     return load() ? &api : NULL;
 }
 
+int vv_h264_hardware_error(void) { return last_error; }
+
 #else
 
 const vv_h264_decoder *vv_h264_hardware(void) { return NULL; }
+int vv_h264_hardware_error(void) { return VV_H264_HW_NOT_LOADED; }
 
 #endif

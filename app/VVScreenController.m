@@ -5,6 +5,7 @@
 #import "VVCommon.h"
 #import "VVHelpController.h"
 #import "VVKeychain.h"
+#import "vv_h264.h"
 #import <QuartzCore/QuartzCore.h>
 
 #define VV_TOOLBAR_H 44
@@ -625,7 +626,9 @@
                                      stats.rtt_avg_us / 1000.0]
         : L(@"info.noRtt");
     NSString *video = stats.h264 == VV_H264_HARDWARE ? [NSString stringWithFormat:L(@"info.h264Hardware"), stats.h264_ms]
-        : stats.h264 == VV_H264_SOFTWARE ? [NSString stringWithFormat:L(@"info.h264Software"), stats.h264_ms]
+        : stats.h264 == VV_H264_SOFTWARE ? [[NSString stringWithFormat:L(@"info.h264Software"), stats.h264_ms]
+              stringByAppendingString:vv_h264_hardware_error()
+                  ? [NSString stringWithFormat:L(@"info.h264HardwareError"), vv_h264_hardware_error()] : @""]
         : L(stats.h264 == VV_H264_OFFERED ? @"info.h264Offered" : @"info.h264Off");
     _infoLabel.text = [NSString stringWithFormat:L(@"info.text"), _session.desktopName ?: [_server displayName],
                        [_server address], (int)size.width, (int)size.height, mode, (double)stats.fps,

@@ -14,6 +14,17 @@ const vv_h264_decoder *vv_h264_software(void);
 // Its context is not used. decode() answers VV_H264_UNAVAILABLE if no session can be had.
 const vv_h264_decoder *vv_h264_hardware(void);
 
+// Why the hardware decoder was last given up in this process: 0 never, an OSStatus of VideoToolbox or
+// CoreMedia (negative, such as -12913 inside the app sandbox), or one of these. Any thread; for display only.
+enum {
+    VV_H264_HW_NOT_LOADED = 1, // no VideoToolbox, or not on iOS
+    VV_H264_HW_FORMAT = 2,     // no format description or session without an error code
+    VV_H264_HW_PARAMETERS = 3, // SPS or PPS too large for it
+    VV_H264_HW_NO_PICTURE = 4, // a frame decoded without error gave no picture
+    VV_H264_HW_PICTURE = 5     // its picture was not BGRA, or of a size that does not fit the rectangle
+};
+int vv_h264_hardware_error(void);
+
 // The first decoder that works: hardware while it can, then software for as long as the chain lives.
 // One chain per connection; h264 = &vv_h264_chain_decoder, h264_ctx = the chain.
 typedef struct vv_h264_chain {
