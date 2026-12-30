@@ -2,6 +2,8 @@
 # Copyright (C) 2026 VNCview contributors
 # VNC client for iPhone and iPad on iOS 6 (armv7 + armv7s), built on Linux.
 #   make ipa    -> build/VNCview.ipa
+#   make deb    -> debs/io.github.drwerke.vncview_<VERSION>_iphoneos-arm.deb (Cydia; needs dpkg-deb)
+#   make debcheck -> contents of the .deb (control, files, owners, md5sums, binary, personal data)
 #   make check  -> architectures, minos, symbols, signature, Info.plist, resources, personal data
 #   make tools  -> build/lginstall (for tools/phone_install.sh)
 #   make test   -> host tests (tests/run.sh)
@@ -34,8 +36,9 @@ LPROJ := $(wildcard res/*.lproj)
 APP := $(BUILD)/Payload/$(NAME).app
 PLIST := app/Info.plist
 ENTITLEMENTS := app/entitlements.plist
+DEB := debs/$(BUNDLE)_$(VERSION)_iphoneos-arm.deb
 
-.PHONY: all ipa check tools test clean
+.PHONY: all ipa deb check debcheck tools test clean
 all: ipa
 
 define ARCH_RULES
@@ -69,6 +72,13 @@ check: ipa
 	sh tools/check.sh $(APP) $(B) $(NAME) $(BUNDLE)
 	python3 -B tools/check_private.py $(APP)
 
+# same signed binary as the .ipa; rounded icons from res/deb (tools/make_deb_icons.py)
+deb: ipa
+	sh tools/make_deb.sh $(APP) $(VERSION)
+
+debcheck: deb
+	sh tools/check_deb.sh $(DEB) $(APP) $(B) $(VERSION)
+
 tools:
 	@mkdir -p $(BUILD)
 	$(B)clang $(call FLAGS,armv7) -O2 $(SAFE) -Wall -Wextra -Wl,-dead_strip -fuse-ld=$(abspath $(B)ld) -framework CoreFoundation -o $(BUILD)/lginstall tools/lginstall/lginstall.c
@@ -78,4 +88,4 @@ test:
 	tests/run.sh
 
 clean:
-	rm -rf $(BUILD)
+	rm -rf $(BUILD) debs

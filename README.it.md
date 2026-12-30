@@ -119,10 +119,27 @@ e la responsabilità di poterlo usare è di chi compila.
     make test     # test del protocollo sul computer (gcc, python3, zlib)
     make check    # armv7+armv7s, minos 6.0, simboli, firma, Info.plist, risorse, dati personali
     make tools    # build/lginstall, il programma che installa
+    make deb      # debs/*.deb, il pacchetto Cydia (serve dpkg-deb)
+    make debcheck # lo crea e ne controlla il contenuto
 
 Icone e immagini di avvio: `python3 -I tools/make_assets.py` (serve Pillow).
+Le icone arrotondate del pacchetto Cydia (`res/deb/`) si creano con `python3 -I tools/make_deb_icons.py`.
 
 ## Installazione
+
+Ci sono due modi; usarne uno solo. Le due copie hanno lo stesso bundle id, quindi **non installarle entrambe**: prima di
+installare l'una, rimuovere l'altra.
+
+### Cydia
+
+Una volta pubblicato: aggiungere in Cydia la sorgente `https://drwerke.github.io/cydia/` e installare **VNCview**. Serve
+il jailbreak, non AppSync, e l'app va in `/Applications`.
+
+Se si proviene dalla copia .ipa, eliminare prima quell'app. I server salvati non passano all'app di Cydia: vanno aggiunti
+di nuovo, digitando di nuovo le password (le vecchie voci possono restare nel Portachiavi, ma i nuovi server non le
+usano).
+
+### AppSync (.ipa)
 
 Il dispositivo deve avere il jailbreak con AppSync Unified e un server SSH.
 

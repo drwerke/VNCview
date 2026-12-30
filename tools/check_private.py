@@ -3,6 +3,7 @@
 # Copyright (C) 2026 PLX6amp contributors
 # Copyright (C) 2026 VNCview contributors
 # Modified on 2026-12-30 for VNCview: third-party file list (copied from PLX6amp).
+# Modified on 2026-12-30 for VNCview: maintainer's public address allowed, debs/ skipped.
 """Looks for personal data in the files to be published and in the built app.
 
 Usage: check_private.py [FOLDER.app]
@@ -12,9 +13,11 @@ The names are read from the running system, so that nothing personal is written 
 import getpass, os, re, socket, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SKIP_DIRS = {'.git', 'build', 'toolchain', '__pycache__'}
+SKIP_DIRS = {'.git', 'build', 'debs', 'toolchain', '__pycache__'}
 # third-party texts carry their authors' addresses on purpose
 THIRD_PARTY = ('LICENSE',)
+# the public no-reply address of the package maintainer (field Maintainer of the Cydia package)
+PUBLIC_MAIL = b'370680006+drwerke@users.noreply.github.com'
 
 patterns = [('home path', re.compile(rb'/home/[a-z_]|/Users/[A-Za-z]'))]
 for what, value in (('user name', getpass.getuser()), ('computer name', socket.gethostname().split('.')[0])):
@@ -36,7 +39,7 @@ def scan(base, path, found):
             active.append(MAIL)
     for what, rx in active:
         m = rx.search(data)
-        if m and not (what == 'e-mail address' and m.group().endswith((b'.png', b'@2x', b'@anthropic.com'))):
+        if m and not (what == 'e-mail address' and (m.group() == PUBLIC_MAIL or m.group().endswith((b'.png', b'@2x', b'@anthropic.com')))):
             found.append('%s: %s: %r' % (name, what, data[m.start():m.start() + 60]))
 
 

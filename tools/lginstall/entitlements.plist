@@ -11,6 +11,7 @@
 		<string>Install</string>
 		<string>Browse</string>
 		<string>Lookup</string>
+		<string>Uninstall</string>
 	</array>
 </dict>
 </plist>

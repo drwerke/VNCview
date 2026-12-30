@@ -1,0 +1,15 @@
+Package: io.github.drwerke.vncview
+Name: VNCview
+Version: @VERSION@
+Architecture: iphoneos-arm
+Depends: firmware (>= 6.0), firmware (<< 11.0)
+Section: Networking
+Priority: optional
+Installed-Size: @SIZE@
+Maintainer: drwerke <370680006+drwerke@users.noreply.github.com>
+Author: drwerke
+Homepage: https://github.com/drwerke/VNCview
+Description: VNC client for jailbroken iOS 6
+ View and control computers and iOS devices from an iPhone or iPad. Made to work
+ with iVNC. VNC is not encrypted: use an SSH tunnel or a VPN. No data is sent
+ anywhere but to the server you connect to.

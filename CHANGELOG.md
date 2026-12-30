@@ -2,6 +2,13 @@
      Copyright (C) 2026 VNCview contributors -->
 # Changelog
 
+## Unreleased
+
+- Cydia package (`make deb`, checked by `make debcheck`): the app in `/Applications` with the same binary as the .ipa and
+  its own rounded icons. Installed with dpkg on an iPhone 3GS (iOS 6): the app starts from `/Applications`.
+- `lginstall -u BUNDLE_ID` uninstalls the AppSync user app (needed before installing the Cydia package).
+- `tests/latency_sim.py`: frames per second through a proxy that adds a round trip, against a host build of iVNC.
+
 ## 0.2.0 - 2026-12-30
 
 - Direct touch mode for viewing other iOS devices (iVNC): one finger works as on the device, Home and lock buttons,

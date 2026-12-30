@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Legacygram contributors
  * Copyright (C) 2026 VNCview contributors */
 /* Modified on 2026-12-23 for PLX6amp: one output message translated to English. */
-/* Modified on 2026-12-30 for VNCview: header only (copied from PLX6amp). */
+/* Modified on 2026-12-30 for VNCview: copied from PLX6amp; added -u BUNDLE_ID (uninstall a user app). */
 /* lginstall: asks iOS's own installer (installd) to install an .ipa as a USER app. Runs on the jailbroken phone, as root.
  *
  * Why it exists: SpringBoard on iOS 6 skips system apps (those in /Applications) when it lists the apps that may show
@@ -12,7 +12,7 @@
 #include <dlfcn.h>
 #include <stdio.h>
 
-typedef int (*install_fn)(CFStringRef path, CFDictionaryRef options, void (*cb)(CFDictionaryRef, void *), void *ctx);
+typedef int (*install_fn)(CFStringRef path_or_id, CFDictionaryRef options, void (*cb)(CFDictionaryRef, void *), void *ctx);
 
 static void progress(CFDictionaryRef d, void *ctx)
 {
@@ -34,14 +34,15 @@ int main(int argc, char **argv)
     CFDictionaryRef opt;
     const void *k[1], *v[1];
     int rc;
-    if (argc != 2) { fprintf(stderr, "usage: lginstall FILE.ipa\n"); return 2; }
+    int uninstall = argc == 3 && argv[1][0] == '-' && argv[1][1] == 'u' && !argv[1][2];
+    if (argc != 2 && !uninstall) { fprintf(stderr, "usage: lginstall FILE.ipa | lginstall -u BUNDLE_ID\n"); return 2; }
     h = dlopen("/System/Library/PrivateFrameworks/MobileInstallation.framework/MobileInstallation", RTLD_LAZY);
-    f = h ? (install_fn)dlsym(h, "MobileInstallationInstall") : NULL;
+    f = h ? (install_fn)dlsym(h, uninstall ? "MobileInstallationUninstall" : "MobileInstallationInstall") : NULL;
     if (!f) { fprintf(stderr, "iOS installer not found\n"); return 3; }
-    path = CFStringCreateWithCString(NULL, argv[1], kCFStringEncodingUTF8);
+    path = CFStringCreateWithCString(NULL, argv[argc - 1], kCFStringEncodingUTF8);
     k[0] = CFSTR("ApplicationType"); v[0] = CFSTR("User");
     opt = CFDictionaryCreate(NULL, k, v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    rc = f(path, opt, progress, NULL);
-    printf("installation result: %d\n", rc);
+    rc = f(path, uninstall ? NULL : opt, progress, NULL);
+    printf("%s result: %d\n", uninstall ? "uninstallation" : "installation", rc);
     return rc == 0 ? 0 : 1;
 }
