@@ -69,9 +69,11 @@ typedef struct vv_options {
     int view_only;      // 1: pointer/key/cut-text calls are ignored. Default 0.
     int jpeg_quality;   // 0..9 Tight JPEG quality pseudo-encoding, -1 = lossless only. Default 6.
     int compress_level; // 0..9 Tight/ZRLE compression pseudo-encoding. Default 6.
+    int flow_control;   // 1: offer Fence (-312) and ContinuousUpdates (-313). Default 0: with iVNC 0.1.2
+                        // (at most 2 updates in flight, 1 above 64 KB) pipelined requests were faster.
     // Preferred encoding order is fixed by the core: Tight, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw,
     // plus pseudo-encodings DesktopSize (-223), ExtendedDesktopSize (-308), LastRect (-224),
-    // and the quality/compress levels above.
+    // Fence (-312) and ContinuousUpdates (-313) if flow_control, and the quality/compress levels above.
 } vv_options;
 
 void vv_options_default(vv_options *o);
@@ -103,8 +105,9 @@ int vv_client_connect(vv_client *c, const char *host, int port, int timeout_s);
 // ServerInit, SetPixelFormat, SetEncodings, first full FramebufferUpdateRequest.
 // password may be NULL. Only the first 8 bytes are used (VNC Authentication, DES).
 int vv_client_handshake(vv_client *c, const char *password);
-// Main loop: reads server messages, decodes, sends incremental FramebufferUpdateRequest after each
-// update. Returns -1 with errcode VV_ERR_STOPPED when stopped, other codes on failure.
+// Main loop: reads server messages and decodes. With a server that supports ContinuousUpdates they
+// are enabled and updates arrive without being asked for; otherwise the next incremental
+// FramebufferUpdateRequest is sent as soon as an update starts to arrive. Fences are answered. Returns -1 with errcode VV_ERR_STOPPED when stopped, other codes on failure.
 int vv_client_run(vv_client *c);
 // Thread safe, async-signal-unsafe. Wakes vv_client_run (self-pipe) and makes it return.
 void vv_client_stop(vv_client *c);
@@ -130,6 +133,17 @@ void vv_client_request_full(vv_client *c);
 
 // Statistics for the info panel (bytes received since connect, rectangles by encoding).
 uint64_t vv_client_bytes_in(const vv_client *c);
+
+typedef struct vv_stats {
+    uint64_t frames;   // FramebufferUpdate messages completely decoded
+    uint64_t bytes_in; // as vv_client_bytes_in
+    uint64_t busy_us;  // time spent in those updates not waiting for the network (decoding)
+    uint64_t wait_us;  // time spent in those updates waiting for the rest of their data
+    uint32_t fences;   // server fences answered
+    int continuous;    // 1: ContinuousUpdates are enabled
+} vv_stats;
+// Thread safe.
+void vv_client_get_stats(const vv_client *c, vv_stats *s);
 
 // ---- keysyms (src/vv_keysym.c) ----
 // Unicode code point to X11 keysym (Latin-1 identity, other BMP characters 0x01000000 | cp,

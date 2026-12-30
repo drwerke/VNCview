@@ -4,11 +4,13 @@
 #import <ImageIO/ImageIO.h>
 
 #define VV_CONNECT_TIMEOUT 15
-#define VV_FLUSH_DELAY (NSEC_PER_SEC / 30)
+// Redraws happen at the end of each server frame. An update slower than this is shown as it arrives.
+#define VV_PARTIAL_DELAY (NSEC_PER_SEC / 15)
 
 @interface VVSession ()
 - (void)netResize:(CGSize)size;
 - (void)netUpdate:(CGRect)rect;
+- (void)netFrameDone;
 - (void)netBell;
 - (void)netCutText:(NSString *)text;
 @end
@@ -21,6 +23,11 @@ static void cbResize(void *ctx, int w, int h)
 static void cbUpdate(void *ctx, int x, int y, int w, int h)
 {
     @autoreleasepool { [(__bridge VVSession *)ctx netUpdate:CGRectMake(x, y, w, h)]; }
+}
+
+static void cbFrameDone(void *ctx)
+{
+    @autoreleasepool { [(__bridge VVSession *)ctx netFrameDone]; }
 }
 
 static void cbBell(void *ctx)
@@ -76,7 +83,8 @@ static int cbDecodeJPEG(void *ctx, const uint8_t *data, size_t len, uint32_t *ds
 
     // guarded by @synchronized(self)
     CGRect _dirty;
-    BOOL _flushPending;
+    BOOL _flushPending;                 // a flush is queued for the end of a frame
+    BOOL _partialPending;               // the timer for a slow frame is running
     BOOL _bellPending;
 }
 
@@ -104,7 +112,7 @@ static int cbDecodeJPEG(void *ctx, const uint8_t *data, size_t len, uint32_t *ds
         .ctx = (__bridge void *)self,
         .resize = cbResize,
         .update = cbUpdate,
-        .frame_done = NULL,     // redraws are coalesced by time in netUpdate:
+        .frame_done = cbFrameDone,
         .bell = cbBell,
         .cut_text = cbCutText,
         .decode_jpeg = cbDecodeJPEG,
@@ -203,23 +211,42 @@ static int cbDecodeJPEG(void *ctx, const uint8_t *data, size_t len, uint32_t *ds
     });
 }
 
-// Accumulate a dirty union; at most one redraw block is queued on the main thread at any time.
+// Accumulate a dirty union, flushed by netFrameDone, or by a timer while a long frame is coming in.
 - (void)netUpdate:(CGRect)rect
 {
     @synchronized (self) {
         _dirty = CGRectUnion(_dirty, rect);
-        if (_flushPending) return;
+        if (_partialPending) return;
+        _partialPending = YES;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, VV_PARTIAL_DELAY), dispatch_get_main_queue(), ^{
+        @synchronized (self) { _partialPending = NO; }
+        [self flushDirty];
+    });
+}
+
+// At most one of these blocks is queued on the main thread at any time.
+- (void)netFrameDone
+{
+    @synchronized (self) {
+        if (_flushPending || CGRectIsNull(_dirty)) return;
         _flushPending = YES;
     }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, VV_FLUSH_DELAY), dispatch_get_main_queue(), ^{
-        CGRect r;
-        @synchronized (self) {
-            r = _dirty;
-            _dirty = CGRectNull;
-            _flushPending = NO;
-        }
-        if (!_stopped && !CGRectIsNull(r)) [self.delegate session:self didUpdateRect:r];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        @synchronized (self) { _flushPending = NO; }
+        [self flushDirty];
     });
+}
+
+// Main thread.
+- (void)flushDirty
+{
+    CGRect r;
+    @synchronized (self) {
+        r = _dirty;
+        _dirty = CGRectNull;
+    }
+    if (!_stopped && !CGRectIsNull(r)) [self.delegate session:self didUpdateRect:r];
 }
 
 - (void)netBell

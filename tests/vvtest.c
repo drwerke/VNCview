@@ -118,6 +118,7 @@ int main(int argc, char **argv)
     int n_encodings = 0;
     vv_options opt;
     vv_options_default(&opt);
+    opt.flow_control = 1; // the tests exercise Fence/ContinuousUpdates; --no-flow gives the app default
     vv_callbacks cb = {NULL, on_resize, on_update, on_frame, on_bell, on_cut, NULL};
 
     for (int i = 3; i < argc; i++) {
@@ -134,6 +135,8 @@ int main(int argc, char **argv)
             input = 1;
         else if (!strcmp(a, "--view-only"))
             opt.view_only = 1;
+        else if (!strcmp(a, "--no-flow"))
+            opt.flow_control = 0;
         else if (!strcmp(a, "--exclusive"))
             opt.shared = 0;
         else if (!strcmp(a, "--stop-after"))
@@ -174,6 +177,9 @@ int main(int argc, char **argv)
     if (helper_started)
         pthread_join(helper, NULL);
 
+    vv_stats stats;
+    vv_client_get_stats(client, &stats);
+    printf("continuous %d\nfences %u\n", stats.continuous, (unsigned)stats.fences);
     printf("frames %d\nbytes %llu\n", frames, (unsigned long long)vv_client_bytes_in(client));
     int w, h;
     const uint32_t *fb = vv_client_fb(client, &w, &h);

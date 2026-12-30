@@ -6,6 +6,12 @@
 
 #define VV_WHEEL_STEP 20
 #define VV_TRACKPAD_SPEED 1.3
+// Direct touch. The button goes down this long after the finger (sooner if it moves or lifts), so that
+// the two fingers of a pinch, which never land at the same instant, do not tap the remote.
+#define VV_DOWN_GRACE 0.04
+#define VV_DOWN_SLOP 8.0            // points of movement that end the grace time
+#define VV_MOVE_INTERVAL (1.0 / 60)
+#define VV_HARDWARE_MIN 0.1         // shortest Home / lock press
 
 // Arrow drawn with its tip at the view origin.
 @interface VVCursorView : UIView
@@ -59,6 +65,14 @@
     // Only on the black margin (or in view-only mode): elsewhere two taps are a remote double click.
     _doubleTap = [self addTap:@selector(doubleTapped:) touches:1 taps:2];
 
+    // Direct touch mode
+    _twoDoubleTap = [self addTap:@selector(doubleTapped:) touches:2 taps:2];
+    _twoDoubleTap.enabled = NO;
+    _touch = [[VVTouchRecognizer alloc] initWithTarget:nil action:NULL];
+    _touch.receiver = self;
+    _touch.enabled = NO;
+    [_scroll addGestureRecognizer:_touch];
+
     UILongPressGestureRecognizer *hold =
         [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(longPressed:)];
     hold.minimumPressDuration = 0.4;
@@ -74,7 +88,26 @@
     _trackpadPan.enabled = NO;
     [_scroll addGestureRecognizer:_trackpadPan];
 
-    _scroll.panGestureRecognizer.maximumNumberOfTouches = 1;   // two fingers are the wheel
+    _desktopGestures = @[ two, one, _doubleTap, hold, wheel ];
+    _scroll.delaysContentTouches = NO;
+    _screen.multipleTouchEnabled = YES;
+    [self applyInputMode];
+}
+
+// Desktop: one finger scrolls the view, two are the wheel. Direct: one finger is the remote's,
+// two scroll and zoom the view.
+- (void)applyInputMode
+{
+    [self cancelDrag];
+    for (UIGestureRecognizer *g in _desktopGestures) g.enabled = !_direct;
+    _touch.enabled = _direct;
+    _twoDoubleTap.enabled = _direct;
+    UIPanGestureRecognizer *pan = _scroll.panGestureRecognizer;
+    pan.minimumNumberOfTouches = 1;     // never above the maximum while changing
+    pan.maximumNumberOfTouches = _direct ? 2 : 1;
+    pan.minimumNumberOfTouches = _direct ? 2 : 1;
+    if (_direct) _trackpad = NO;
+    [self applyTrackpadMode];
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch
@@ -96,7 +129,7 @@
 - (void)updateCursorView
 {
     CGFloat k = _scroll.zoomScale > 0 ? 1 / _scroll.zoomScale : 1;
-    _cursorView.hidden = _server.viewOnly || !(_trackpad || _buttons);
+    _cursorView.hidden = _direct || _server.viewOnly || !(_trackpad || _buttons);
     _cursorView.layer.position = _cursor;
     _cursorView.transform = CGAffineTransformMakeScale(k, k);
     [_screen bringSubviewToFront:_cursorView];
@@ -151,7 +184,7 @@
 
 - (void)threeFingerTap:(UIGestureRecognizer *)g
 {
-    _toolbar.hidden = !_toolbar.hidden;
+    if (_session.connected) [self setToolbarShown:_toolbar.hidden];
 }
 
 - (void)doubleTapped:(UIGestureRecognizer *)g
@@ -190,6 +223,12 @@
 
 - (void)cancelDrag
 {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(sendPendingPress) object:nil];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(sendPendingMove) object:nil];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(releaseHome) object:nil];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(releaseLock) object:nil];
+    _touchPending = _moveScheduled = NO;
+    [_touch abandon];
     if (!_buttons) return;
     _buttons = 0;
     [_session pointerAt:_cursor buttons:0];
@@ -237,6 +276,136 @@
     _trackpadPan.enabled = _trackpad;
     _scroll.scrollEnabled = !_trackpad;
     [self updateCursorView];
+}
+
+#pragma mark - direct touch
+
+// Common modes: the timers must also fire while the scroll view is tracking.
+- (void)perform:(SEL)selector after:(NSTimeInterval)delay
+{
+    [self performSelector:selector withObject:nil afterDelay:delay inModes:@[ NSRunLoopCommonModes ]];
+}
+
+- (void)sendTouchPoint
+{
+    _cursor = _touchPoint;
+    _moveSentAt = CACurrentMediaTime();
+    [_session pointerAt:_cursor buttons:_buttons];
+}
+
+- (void)sendPendingPress
+{
+    if (!_touchPending) return;
+    _touchPending = NO;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(sendPendingPress) object:nil];
+    _buttons |= VV_BTN_LEFT;
+    _cursor = _touchStart;
+    _moveSentAt = 0;    // the first move goes out at once
+    [_session pointerAt:_cursor buttons:_buttons];
+}
+
+- (void)sendPendingMove
+{
+    _moveScheduled = NO;
+    if ((_buttons & VV_BTN_LEFT) && !CGPointEqualToPoint(_touchPoint, _cursor)) [self sendTouchPoint];
+}
+
+// At most one move per VV_MOVE_INTERVAL; the latest position is never lost.
+- (void)queueMove
+{
+    if (_moveScheduled || !(_buttons & VV_BTN_LEFT)) return;
+    NSTimeInterval wait = _moveSentAt + VV_MOVE_INTERVAL - CACurrentMediaTime();
+    if (wait <= 0) {
+        [self sendPendingMove];
+    } else {
+        _moveScheduled = YES;
+        [self perform:@selector(sendPendingMove) after:wait];
+    }
+}
+
+- (CGPoint)desktopPointOfTouch:(UITouch *)touch
+{
+    // _screen is the zoomed view: its own coordinates are framebuffer pixels at any zoom and offset.
+    CGPoint p = [self clampToDesktop:[touch locationInView:_screen]];
+    return CGPointMake(floor(p.x), floor(p.y));
+}
+
+- (BOOL)touchRecognizer:(VVTouchRecognizer *)r began:(UITouch *)touch
+{
+    if (!_session.connected || !CGRectContainsPoint(_screen.bounds, [touch locationInView:_screen])) return NO;
+    _touchStart = _touchPoint = [self desktopPointOfTouch:touch];
+    _touchStartInView = [touch locationInView:self.view];
+    _touchPending = YES;
+    [self perform:@selector(sendPendingPress) after:VV_DOWN_GRACE];
+    return YES;
+}
+
+- (void)touchRecognizer:(VVTouchRecognizer *)r moved:(UITouch *)touch
+{
+    _touchPoint = [self desktopPointOfTouch:touch];
+    if (_touchPending) {
+        CGPoint p = [touch locationInView:self.view];
+        if (hypot(p.x - _touchStartInView.x, p.y - _touchStartInView.y) < VV_DOWN_SLOP) return;
+        [self sendPendingPress];
+    }
+    [self queueMove];
+}
+
+- (void)releaseTouch
+{
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(sendPendingMove) object:nil];
+    _moveScheduled = NO;
+    if (!(_buttons & VV_BTN_LEFT)) return;
+    _buttons &= ~VV_BTN_LEFT;
+    [_session pointerAt:_cursor buttons:_buttons];
+}
+
+- (void)touchRecognizer:(VVTouchRecognizer *)r ended:(UITouch *)touch
+{
+    _touchPoint = [self desktopPointOfTouch:touch];
+    [self sendPendingPress];    // a tap shorter than the grace time
+    if ((_buttons & VV_BTN_LEFT) && !CGPointEqualToPoint(_touchPoint, _cursor)) [self sendTouchPoint];
+    [self releaseTouch];
+}
+
+- (void)touchRecognizerCancelled:(VVTouchRecognizer *)r
+{
+    // A pinch: nothing was sent yet, or the finger lifts where the remote last saw it.
+    _touchPending = NO;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(sendPendingPress) object:nil];
+    [self releaseTouch];
+}
+
+#pragma mark - Home and lock
+
+// iVNC and Veency: right button is Home, middle button is the lock button, held as long as the button.
+- (void)releaseHardware:(int)button
+{
+    if (!(_buttons & button)) return;
+    _buttons &= ~button;
+    [_session pointerAt:_cursor buttons:_buttons];
+}
+
+- (void)releaseHome { [self releaseHardware:VV_BTN_RIGHT]; }
+- (void)releaseLock { [self releaseHardware:VV_BTN_MIDDLE]; }
+
+- (void)hardwareButton:(int)index down:(BOOL)down
+{
+    int button = index ? VV_BTN_MIDDLE : VV_BTN_RIGHT;
+    SEL release = index ? @selector(releaseLock) : @selector(releaseHome);
+    if (down) {
+        // Second click of a double click while the first is still being held.
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:release object:nil];
+        [self releaseHardware:button];
+        [self sendPendingPress];
+        _buttons |= button;
+        _hardwareDownAt[index] = CACurrentMediaTime();
+        [_session pointerAt:_cursor buttons:_buttons];
+    } else if (_buttons & button) {
+        NSTimeInterval wait = _hardwareDownAt[index] + VV_HARDWARE_MIN - CACurrentMediaTime();
+        if (wait > 0) [self perform:release after:wait];
+        else [self releaseHardware:button];
+    }
 }
 
 @end

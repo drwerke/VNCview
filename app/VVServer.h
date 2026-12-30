@@ -5,6 +5,8 @@
 #include "vv_rfb.h"
 
 typedef NS_ENUM(NSInteger, VVQuality) { VVQualityAuto, VVQualityHigh, VVQualityMedium, VVQualityLow };
+// How touches drive the remote. Auto chooses from the desktop name. The values are saved: do not renumber.
+typedef NS_ENUM(NSInteger, VVTouchMode) { VVTouchModeAuto, VVTouchModeDesktop, VVTouchModeDirect };
 
 @interface VVServer : NSObject
 @property (nonatomic, copy) NSString *identifier;
@@ -14,6 +16,10 @@ typedef NS_ENUM(NSInteger, VVQuality) { VVQualityAuto, VVQualityHigh, VVQualityM
 @property (nonatomic) BOOL viewOnly;
 @property (nonatomic) BOOL scaleToFit;
 @property (nonatomic) VVQuality quality;
+@property (nonatomic) VVTouchMode touchMode;
+
+// YES when a server announcing this desktop name is to be driven by direct touch.
+- (BOOL)usesDirectTouchForDesktopName:(NSString *)name;
 
 - (NSString *)displayName;
 - (NSString *)address;

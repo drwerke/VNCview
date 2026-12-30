@@ -84,6 +84,17 @@ UIImage *VVIcon(NSString *name)
         VVStrokeLine(c, 20, 14, 20, 20); VVStrokeLine(c, 20, 20, 14, 20);
         VVStrokeLine(c, 8, 20, 2, 20); VVStrokeLine(c, 2, 20, 2, 14);
         CGContextFillRect(c, CGRectMake(8, 8, 6, 6));
+    } else if ([name isEqualToString:@"home"]) {
+        CGContextStrokeEllipseInRect(c, CGRectMake(2, 2, 18, 18));
+        CGContextSetLineWidth(c, 1.5);
+        CGContextStrokeRect(c, CGRectMake(7.75, 7.75, 6.5, 6.5));
+    } else if ([name isEqualToString:@"lock"]) {
+        CGContextFillRect(c, CGRectMake(4, 10, 14, 10));
+        CGContextMoveToPoint(c, 7, 10);
+        CGContextAddLineToPoint(c, 7, 7);
+        CGContextAddArc(c, 11, 7, 4, M_PI, 0, 0);
+        CGContextAddLineToPoint(c, 15, 10);
+        CGContextStrokePath(c);
     } else if ([name isEqualToString:@"clipboard"]) {
         CGContextStrokeRect(c, CGRectMake(4, 4, 14, 16));
         CGContextFillRect(c, CGRectMake(8, 1, 6, 5));

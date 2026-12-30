@@ -11,7 +11,7 @@ import sys
 import time
 import zlib
 
-from fake_server import Screen, Server, compact, update
+from fake_server import END_OF_CONTINUOUS, FENCE_REQUEST, Screen, Server, compact, fence, update
 
 BUILD = os.path.abspath(sys.argv[1])
 VVTEST = os.path.join(BUILD, "vvtest")
@@ -66,10 +66,17 @@ def compare(result, screen):
 def full_script(screen, peer, jpeg):
     s = screen
 
+    seen = [(s.w, s.h)]  # the size the client knows
+
     def frame(rects, count=None, full=False):
         peer.send(update(rects, count))
+        # The next incremental request goes out when the header arrives; a resize adds a full one.
         req = peer.wait_request()
-        assert req == (0 if full else 1, 0, 0, s.w, s.h), (req, s.w, s.h)
+        assert req == (1, 0, 0, *seen[0]), (req, seen)
+        seen[0] = (s.w, s.h)
+        if full:
+            req = peer.wait_request()
+            assert req == (0, 0, 0, s.w, s.h), (req, s.w, s.h)
 
     frame([s.raw(0, 0, s.w, s.h)])
     frame([s.raw(3, 5, 1, 1), s.raw(10, 10, 77, 3)])
@@ -130,7 +137,7 @@ def test_encodings():
         assert result["bell"] == ["1"]
         assert result["cut"] == [b"caf\xe9!".hex()]
         assert result["resize"] == ["200 150", "2100 90", "320 240", "160 120"], result["resize"]
-        base = [7, 16, 5, 6, 2, 1, 0, -223, -308, -224]
+        base = [7, 16, 5, 6, 2, 1, 0, -223, -308, -224, -312, -313]
         assert server.peer.encodings == base + ([-26] if jpeg else []) + [-250], server.peer.encodings
         assert server.peer.shared == 1
         assert int(result["bytes"][0]) > 100000
@@ -146,6 +153,9 @@ def test_versions():
     assert server.peer.shared == 0 and -26 not in server.peer.encodings
     result, server = session(lambda p: None, "-q", "9", "--jpeg", types=[16, 1, 2])
     assert -23 in server.peer.encodings
+    # The app default does not offer Fence/ContinuousUpdates.
+    result, server = session(lambda p: None, "--no-flow")
+    assert -312 not in server.peer.encodings and -313 not in server.peer.encodings
     # A password is preferred over None when both are offered.
     result, server = session(lambda p: None, "-p", "pw", types=[1, 2], password="pw")
     assert result["code"] == CLOSED, result["end"]
@@ -214,6 +224,76 @@ def test_input():
         else:
             assert server.peer.got == [(5, (17, 0, 149)), (4, (1, 0x61)), (4, (0, 0x61)), (6, b"h\xe9llo"), full], \
                 server.peer.got[:]
+
+
+def test_pipeline():
+    """Without ContinuousUpdates the next request leaves while the current update is still arriving."""
+    screen = Screen(200, 150, seed=5)
+
+    def script(peer):
+        for _ in range(3):
+            data = update([screen.raw(0, 0, 200, 150)])
+            peer.send(data[:4])  # the header only
+            assert peer.wait_request() == (1, 0, 0, 200, 150)
+            peer.send(data[4:])
+        peer.send(fence(FENCE_REQUEST, b"x"))  # also answered without ContinuousUpdates
+        assert peer.message() == (248, (0, b"x"))
+
+    result, _ = session(script)
+    assert result["code"] == CLOSED and result["frames"] == ["3"], result["end"]
+    assert result["continuous"] == ["0"], result["continuous"]
+    compare(result, screen)
+
+
+def test_continuous():
+    for chunked in (False, True):
+        screen = Screen(200, 150, seed=11 + chunked)
+        s = screen
+        full_requests = []
+
+        def script(peer):
+            def expect(want):
+                while True:
+                    got = peer.message()
+                    if got[0] in (4, 5, 6):  # input from the --input thread
+                        continue
+                    if got == (3, (0, 0, 0, 200, 150)) and want != got:
+                        full_requests.append(got)  # vv_client_request_full, any time
+                        continue
+                    assert got == want, (got, want)
+                    return
+
+            # Request mode first, then the server announces both extensions as ivncd does.
+            peer.send(update([s.raw(0, 0, 200, 150)]))
+            expect((3, (1, 0, 0, 200, 150)))
+            peer.send(fence(FENCE_REQUEST) + END_OF_CONTINUOUS)
+            expect((248, (0, b"")))
+            expect((150, (1, 0, 0, 200, 150)))
+            # Updates flow without requests; fences are answered in order, known flags only.
+            for i in range(8):
+                payload = struct.pack(">cI", b"u", i)
+                peer.send(update([s.tight_basic(i * 10, i * 5, 60, 40), s.zrle_rect(0, 100, 70, 40)])
+                          + fence(FENCE_REQUEST | 1 | 2 | 4 | 0x100, payload))
+            for i in range(8):
+                expect((248, (7, struct.pack(">cI", b"u", i))))
+            peer.send(END_OF_CONTINUOUS + fence(0, b"reply") + fence(FENCE_REQUEST | 1, bytes(range(64))))
+            expect((248, (1, bytes(range(64)))))
+            # A resize moves the area and asks for everything once.
+            peer.send(update([s.desktop_size(320, 240)]))
+            expect((150, (1, 0, 0, 320, 240)))
+            expect((3, (0, 0, 0, 320, 240)))
+            peer.send(update([s.zrle_rect(0, 0, 320, 240)]))
+            peer.send(update([s.ext_desktop_size(160, 120)]))
+            expect((150, (1, 0, 0, 160, 120)))
+            expect((3, (0, 0, 0, 160, 120)))
+            peer.send(update([s.hextile(0, 0, 160, 120)]) + fence(FENCE_REQUEST, b"end"))
+            expect((248, (0, b"end")))  # no incremental request before it
+
+        result, server = session(script, "--input", chunked=chunked)
+        assert result["code"] == CLOSED, result["end"]
+        compare(result, screen)
+        assert len(full_requests) == 1, full_requests  # the one of the --input thread
+        assert result["continuous"] == ["1"] and result["fences"] == ["11"], (result["continuous"], result["fences"])
 
 
 def test_stop():
@@ -332,6 +412,10 @@ def test_malformed():
     bad(struct.pack(">B3xI", 3, 0xffffffff))
     r = bad(struct.pack(">B3xI", 3, (1 << 20) + 5000) + b"x" * ((1 << 20) + 5000) + b"\x02", CLOSED)
     assert r["cut_len"] == [str(1 << 20)] and r["bell"] == ["1"], r
+    # fences
+    bad(fence(FENCE_REQUEST, bytes(65)))
+    bad(fence(FENCE_REQUEST, b"ab", length=60), CLOSED)
+    bad(b"\xf8\0\0", CLOSED)
     # truncated messages
     bad(b"\x00\x00\x00", CLOSED)
     bad(rect(0, 0, 100, 100, 0, bytes(100)), CLOSED)
@@ -348,6 +432,8 @@ def test_fuzz():
                       s.tight_jpeg(0, 0, 30, 30)]),
               update([s.zrle_rect(0, 0, 200, 150)]),
               update([s.ext_desktop_size(120, 100), s.hextile(0, 0, 100, 60), s.last_rect()])]
+    frames[1:1] = [fence(FENCE_REQUEST | 3, b"ping"), END_OF_CONTINUOUS]
+    frames += [fence(FENCE_REQUEST, bytes(64)), fence(0)]
     good = b"".join(frames)
     rnd = random.Random(12345)
     count = int(os.environ.get("VV_FUZZ", "250"))

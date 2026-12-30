@@ -18,8 +18,8 @@ W, H = 320, 480
 PASSWORD = "t3st-pw!"
 
 
-def screen_bytes():
-    rnd = random.Random(3)
+def screen_bytes(seed=3):
+    rnd = random.Random(seed)
     out = bytearray(bytes((40, 90, 160, 255)) * (W * H))
     for _ in range(60):
         x, y = rnd.randrange(W - 40), rnd.randrange(H - 40)
@@ -30,6 +30,40 @@ def screen_bytes():
             out[at:at + 160] = bytes(rnd.randrange(256) for _ in range(160)) if noisy else flat * 40
     out[3::4] = b"\xff" * (W * H)
     return bytes(out)
+
+
+def differing(got, source):
+    wrong = sum(got[i:i + 3] != source[i:i + 3] for i in range(0, len(source), 4))
+    swapped = sum(got[i:i + 3] != source[i:i + 3][::-1] for i in range(0, len(source), 4))
+    return min(wrong, swapped)
+
+
+def continuous(args, screen, dump, encodings):
+    """ivncd offers Fence and ContinuousUpdates: a changing screen keeps arriving."""
+    def put(data):
+        with open(screen + ".new", "wb") as f:
+            f.write(data)
+        os.replace(screen + ".new", screen)
+
+    if encodings:
+        args = args + ["--encodings", encodings + ",-312,-313"]
+    frames = [screen_bytes(10 + i) for i in range(4)]
+    put(frames[0])
+    client = subprocess.Popen(args[:args.index("--stop-after") + 1] + ["3500"] + args[args.index("--stop-after") + 2:],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    for i in range(20):
+        time.sleep(0.1)
+        put(frames[i % len(frames)])
+    stdout, stderr = client.communicate(timeout=30)
+    assert client.returncode == 0, stderr
+    out = dict(line.split(" ", 1) for line in stdout.splitlines())
+    assert out["end"].startswith("10 "), out["end"]
+    assert out["continuous"] == "1" and int(out["fences"]) >= 5, stdout
+    assert int(out["frames"]) >= 8, stdout
+    with open(dump, "rb") as f:
+        data = f.read()
+    assert differing(data[8:], frames[19 % len(frames)]) == 0, "the last screen did not arrive"
+    return out
 
 
 def main():
@@ -78,14 +112,24 @@ def main():
                     with open(dump, "rb") as f:
                         data = f.read()
                     assert struct.unpack("<II", data[:8]) == (W, H)
-                    got = data[8:]
-                    wrong = sum(got[i:i + 3] != source[i:i + 3] for i in range(0, len(source), 4))
-                    swapped = sum(got[i:i + 3] != source[i:i + 3][::-1] for i in range(0, len(source), 4))
-                    assert min(wrong, swapped) == 0, f"{min(wrong, swapped)} pixels differ"
+                    wrong = differing(data[8:], source)
+                    assert wrong == 0, f"{wrong} pixels differ"
                     print(f"ok   interop {name}: {out['frames']} frames, {out['bytes']} bytes, pixels exact")
                 except (AssertionError, KeyError) as e:
                     failed += 1
                     print(f"FAIL interop {name}: {e!r}\n{r.stdout}{r.stderr}")
+                time.sleep(0.3)
+            for name, encodings in (("Tight", None), ("ZRLE", "16")):
+                dump = os.path.join(tmp, "fb")
+                args = [os.path.join(BUILD, "vvtest"), "127.0.0.1", str(port), "-p", PASSWORD, "-o", dump,
+                        "--stop-after", "1500"]
+                try:
+                    out = continuous(args, screen, dump, encodings)
+                    print(f"ok   interop continuous {name}: {out['frames']} frames, {out['fences']} fences, "
+                          "pixels exact")
+                except (AssertionError, KeyError) as e:
+                    failed += 1
+                    print(f"FAIL interop continuous {name}: {e!r}")
                 time.sleep(0.3)
             return 1 if failed else 0
         finally:

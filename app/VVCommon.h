@@ -11,7 +11,7 @@ BOOL VVPad(void);
 NSUInteger VVSupportedOrientations(void);
 BOOL VVShouldRotate(UIInterfaceOrientation o);
 
-// White glyphs (used as alpha masks by bars). Names: close keyboard pointer fit clipboard info help
+// White glyphs (used as alpha masks by bars). Names: close keyboard pointer fit clipboard info help home lock
 UIImage *VVIcon(NSString *name);
 void VVPurgeCaches(void);
 

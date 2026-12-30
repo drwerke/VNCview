@@ -18,6 +18,11 @@
 "edit.viewOnly" = "View only";
 "edit.fit" = "Scale to fit";
 "edit.qualityFooter" = "Picture quality. Lower it on slow networks.";
+"edit.sectionTouch" = "Touch mode";
+"edit.touchFooter" = "Automatic uses direct touch when the server is an iPhone or iPad (iVNC).";
+"touch.auto" = "Automatic";
+"touch.desktop" = "Desktop";
+"touch.direct" = "iOS device";
 "edit.invalidTitle" = "Invalid address";
 "edit.invalid" = "Enter a host name or IP address and a port between 1 and 65535.";
 "quality.auto" = "Auto";
@@ -49,6 +54,9 @@
 "tb.zoom" = "Fit or actual size";
 "tb.clipboard" = "Send clipboard";
 "tb.info" = "Information";
+"tb.home" = "Home button";
+"tb.lock" = "Lock button";
+"tb.show" = "Show toolbar";
 "clipboard.empty" = "The clipboard has no text.";
 "info.text" = "%1$@\n%2$d × %3$d\nReceived: %4$@";
 "help.sectionOptions" = "Options";
@@ -65,6 +73,13 @@
 "help.doubleTap" = "Fit / actual size: use the toolbar button, or double tap the black margin (anywhere in view-only mode).";
 "help.threeTap" = "Three-finger tap: hide or show the toolbar.";
 "help.trackpad" = "Trackpad mode: one finger moves the pointer, taps click where the pointer is, touch and hold to drag.";
+"help.sectionDirect" = "Direct touch (iOS devices)";
+"help.directIntro" = "Used when the server is an iPhone or iPad. It can be chosen for each server in Edit Server, Touch mode. The gestures above are for desktop mode.";
+"help.directTouch" = "One finger works as on the device itself: tap, swipe, scroll, touch and hold, drag.";
+"help.directZoom" = "Two fingers: pinch to zoom and drag to move your view. The device only receives one finger.";
+"help.directFit" = "Two-finger double tap: fit to screen or actual size.";
+"help.directButtons" = "Home and lock buttons in the toolbar: tap to press, hold to keep pressed (5 s at most). Tap Home twice for a double click.";
+"help.directToolbar" = "The toolbar hides after 3 seconds. Bring it back with the handle at the right edge or a three-finger tap.";
 "help.keyboard" = "The keyboard button shows the keyboard with extra keys. Fn switches to F1–F12.";
 "help.modifiers" = "Ctrl, Alt, Cmd and Shift stay pressed for the next key.";
 "help.clipboard" = "The clipboard button sends the copied text to the server (Latin-1 characters only).";

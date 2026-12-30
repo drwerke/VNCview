@@ -5,9 +5,13 @@
 #import "VVCommon.h"
 #import "VVHelpController.h"
 #import "VVKeychain.h"
+#import <QuartzCore/QuartzCore.h>
 
 #define VV_TOOLBAR_H 44
 #define VV_MAX_ZOOM 4.0
+#define VV_AUTOHIDE 3.0         // direct touch mode: seconds before the toolbar hides
+#define VV_HANDLE_W 30
+#define VV_HANDLE_H 60
 
 @interface VVScreenController () <UIAlertViewDelegate>
 @end
@@ -18,6 +22,9 @@
     UILabel *_status;
     UIBarButtonItem *_trackpadItem;
     UIAlertView *_passwordAlert;
+    UIAlertView *_infoAlert;
+    UIButton *_handle;          // brings the hidden toolbar back in direct touch mode
+    NSInteger _heldButtons;     // Home / lock toolbar buttons under a finger
     NSString *_password;
     BOOL _passwordTyped;        // _password came from the prompt
     BOOL _savePassword;
@@ -64,6 +71,92 @@
     return b;
 }
 
+// A toolbar button that reports press and release, so that it can be held.
+- (UIBarButtonItem *)holdItem:(NSString *)icon label:(NSString *)label tag:(NSInteger)tag
+{
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+    b.frame = CGRectMake(0, 0, 44, VV_TOOLBAR_H);
+    b.tag = tag;
+    b.showsTouchWhenHighlighted = YES;
+    [b setImage:VVIcon(icon) forState:UIControlStateNormal];
+    b.accessibilityLabel = L(label);
+    [b addTarget:self action:@selector(hardwareDown:) forControlEvents:UIControlEventTouchDown];
+    [b addTarget:self action:@selector(hardwareUp:) forControlEvents:UIControlEventTouchUpInside
+                                                     | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    return [[UIBarButtonItem alloc] initWithCustomView:b];
+}
+
+- (void)buildToolbar
+{
+    _trackpadItem = nil;
+    _heldButtons = 0;
+    NSMutableArray *items = [NSMutableArray array];
+    [items addObject:[self item:@"close" label:@"tb.disconnect" action:@selector(disconnect)]];
+    if (_direct) {
+        [items addObject:[self holdItem:@"home" label:@"tb.home" tag:0]];
+        [items addObject:[self holdItem:@"lock" label:@"tb.lock" tag:1]];
+        [items addObject:[self item:@"keyboard" label:@"tb.keyboard" action:@selector(toggleKeyboard)]];
+        [items addObject:[self item:@"info" label:@"tb.info" action:@selector(showInfo)]];
+    } else {
+        if (!_server.viewOnly) {
+            [items addObject:[self item:@"keyboard" label:@"tb.keyboard" action:@selector(toggleKeyboard)]];
+            _trackpadItem = [self item:@"pointer" label:@"tb.trackpad" action:@selector(toggleTrackpad)];
+            [items addObject:_trackpadItem];
+        }
+        [items addObject:[self item:@"fit" label:@"tb.zoom" action:@selector(toggleZoom)]];
+        if (!_server.viewOnly)
+            [items addObject:[self item:@"clipboard" label:@"tb.clipboard" action:@selector(sendClipboard)]];
+        [items addObject:[self item:@"info" label:@"tb.info" action:@selector(showInfo)]];
+        [items addObject:[self item:@"help" label:@"help" action:@selector(showHelp)]];
+    }
+    NSMutableArray *spaced = [NSMutableArray array];
+    for (UIBarButtonItem *item in items) {
+        if ([spaced count])
+            [spaced addObject:[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace
+                                                                             target:nil action:NULL]];
+        [spaced addObject:item];
+    }
+    _toolbar.items = spaced;
+}
+
+- (void)setToolbarShown:(BOOL)shown
+{
+    _toolbar.hidden = !shown;
+    _handle.hidden = shown || !_direct || !_session.connected;
+    [self restartAutohide];
+}
+
+- (void)showToolbar { [self setToolbarShown:YES]; }
+
+- (void)stopAutohide
+{
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(autohide) object:nil];
+}
+
+- (void)restartAutohide
+{
+    [self stopAutohide];
+    if (_direct && !_toolbar.hidden && !_heldButtons)
+        [self performSelector:@selector(autohide) withObject:nil afterDelay:VV_AUTOHIDE
+                      inModes:@[ NSRunLoopCommonModes ]];
+}
+
+- (void)autohide { [self setToolbarShown:NO]; }
+
+- (void)hardwareDown:(UIButton *)b
+{
+    _heldButtons++;
+    [self stopAutohide];
+    [self hardwareButton:(int)b.tag down:YES];
+}
+
+- (void)hardwareUp:(UIButton *)b
+{
+    if (_heldButtons) _heldButtons--;
+    [self hardwareButton:(int)b.tag down:NO];
+    [self restartAutohide];
+}
+
 - (void)viewDidLoad
 {
     [super viewDidLoad];
@@ -106,27 +199,22 @@
     _toolbar.translucent = YES;
     _toolbar.hidden = YES;
 
-    NSMutableArray *items = [NSMutableArray array];
-    [items addObject:[self item:@"close" label:@"tb.disconnect" action:@selector(disconnect)]];
-    if (!_server.viewOnly) {
-        [items addObject:[self item:@"keyboard" label:@"tb.keyboard" action:@selector(toggleKeyboard)]];
-        _trackpadItem = [self item:@"pointer" label:@"tb.trackpad" action:@selector(toggleTrackpad)];
-        [items addObject:_trackpadItem];
-    }
-    [items addObject:[self item:@"fit" label:@"tb.zoom" action:@selector(toggleZoom)]];
-    if (!_server.viewOnly)
-        [items addObject:[self item:@"clipboard" label:@"tb.clipboard" action:@selector(sendClipboard)]];
-    [items addObject:[self item:@"info" label:@"tb.info" action:@selector(showInfo)]];
-    [items addObject:[self item:@"help" label:@"help" action:@selector(showHelp)]];
-    NSMutableArray *spaced = [NSMutableArray array];
-    for (UIBarButtonItem *item in items) {
-        if ([spaced count])
-            [spaced addObject:[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace
-                                                                             target:nil action:NULL]];
-        [spaced addObject:item];
-    }
-    _toolbar.items = spaced;
     [self.view addSubview:_toolbar];
+    [self buildToolbar];
+
+    _handle = [UIButton buttonWithType:UIButtonTypeCustom];
+    _handle.frame = CGRectMake(0, 0, VV_HANDLE_W, VV_HANDLE_H);
+    CALayer *grip = [CALayer layer];
+    grip.frame = CGRectMake(VV_HANDLE_W - 14, 6, 20, VV_HANDLE_H - 12);    // half outside the edge
+    grip.cornerRadius = 7;
+    grip.backgroundColor = [UIColor colorWithWhite:1 alpha:0.3].CGColor;
+    grip.borderColor = [UIColor colorWithWhite:0 alpha:0.4].CGColor;
+    grip.borderWidth = 1;
+    [_handle.layer addSublayer:grip];
+    _handle.accessibilityLabel = L(@"tb.show");
+    [_handle addTarget:self action:@selector(showToolbar) forControlEvents:UIControlEventTouchUpInside];
+    _handle.hidden = YES;
+    [self.view addSubview:_handle];
 
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
     [nc addObserver:self selector:@selector(keyboardWillChange:) name:UIKeyboardWillShowNotification object:nil];
@@ -148,9 +236,10 @@
 {
     [super viewWillDisappear:animated];
     [_keyboard resignFirstResponder];
-    if (![self isMovingFromParentViewController]) return;   // help is being shown
-    [self dropPasswordAlert];
     [self cancelDrag];
+    if (![self isMovingFromParentViewController]) return;   // help is being shown
+    [self dropAlerts];
+    [self stopAutohide];
     [_session stop];
     [UIApplication sharedApplication].idleTimerDisabled = NO;
     [self setFullScreen:NO];
@@ -198,6 +287,7 @@
     _suspended = YES;
     [_keyboard resignFirstResponder];
     [self cancelDrag];
+    _heldButtons = 0;
     [_session stopAndWait];
 }
 
@@ -217,7 +307,14 @@
 {
     [_spinner stopAnimating];
     _status.hidden = YES;
-    _toolbar.hidden = NO;
+    BOOL direct = !_server.viewOnly && [_server usesDirectTouchForDesktopName:session.desktopName];
+    if (direct && !_direct) _fitMode = YES;     // direct touch starts fitted, whatever the option says
+    _direct = direct;
+    [self applyInputMode];
+    [self buildToolbar];
+    [self setToolbarShown:YES];
+    [self updateZoomLimits];
+    [self zoomChanged];
     [UIApplication sharedApplication].idleTimerDisabled = YES;
     if (!self.presentedViewController) [self setFullScreen:YES];
     if (_passwordTyped && _savePassword && !VVKeychainSetPassword(_server.identifier, _password))
@@ -239,6 +336,9 @@
     [UIApplication sharedApplication].idleTimerDisabled = NO;
     [_keyboard resignFirstResponder];
     [self cancelDrag];
+    [self stopAutohide];
+    _handle.hidden = YES;
+    [self dropAlerts];
     if (self.presentedViewController) [self dismissViewControllerAnimated:NO completion:nil];
 
     if (error == VV_ERR_NEED_PASSWORD || error == VV_ERR_AUTH_FAILED) {
@@ -265,6 +365,15 @@
     [_passwordAlert show];
 }
 
+// UIAlertView keeps an unretained delegate: never leave one behind.
+- (void)dropAlerts
+{
+    [self dropPasswordAlert];
+    _infoAlert.delegate = nil;
+    [_infoAlert dismissWithClickedButtonIndex:_infoAlert.cancelButtonIndex animated:NO];
+    _infoAlert = nil;
+}
+
 - (void)dropPasswordAlert
 {
     _passwordAlert.delegate = nil;
@@ -274,6 +383,11 @@
 
 - (void)alertView:(UIAlertView *)alert clickedButtonAtIndex:(NSInteger)index
 {
+    if (alert == _infoAlert) {
+        _infoAlert = nil;
+        if (index != alert.cancelButtonIndex) [self showHelp];
+        return;
+    }
     if (alert != _passwordAlert) return;
     _passwordAlert = nil;
     if (index == alert.cancelButtonIndex) {
@@ -350,6 +464,13 @@
     CGFloat x = MAX(0, floor((view.width - content.width) / 2));
     CGFloat y = MAX(0, floor((view.height - _keyboardHeight - content.height) / 2));
     _scroll.contentInset = UIEdgeInsetsMake(y, x, y + _keyboardHeight, x);
+    // With one finger taken by the remote, the user cannot nudge a misplaced picture back.
+    if (_direct && !_scroll.zooming) {
+        CGPoint offset = _scroll.contentOffset;
+        if (content.width <= view.width) offset.x = -x;
+        if (content.height <= view.height - _keyboardHeight) offset.y = -y;
+        _scroll.contentOffset = offset;
+    }
 }
 
 - (void)zoomChanged
@@ -382,6 +503,8 @@
 {
     CGRect b = self.view.bounds;
     _toolbar.frame = CGRectMake(0, b.size.height - _keyboardHeight - VV_TOOLBAR_H, b.size.width, VV_TOOLBAR_H);
+    _handle.frame = CGRectMake(b.size.width - VV_HANDLE_W, floor((b.size.height - _keyboardHeight - VV_HANDLE_H) / 2),
+                               VV_HANDLE_W, VV_HANDLE_H);
 }
 
 - (UIView *)viewForZoomingInScrollView:(UIScrollView *)s { return _screen; }
@@ -404,6 +527,7 @@
 {
     if ([_keyboard isFirstResponder]) [_keyboard resignFirstResponder];
     else [_keyboard becomeFirstResponder];
+    [self restartAutohide];
 }
 
 - (void)keyboardKey:(uint32_t)keysym down:(BOOL)down
@@ -456,8 +580,19 @@
     double bytes = (double)[_session bytesReceived];
     NSString *received = bytes < 1024 * 1024 ? [NSString stringWithFormat:@"%.0f KB", bytes / 1024]
                                              : [NSString stringWithFormat:@"%.1f MB", bytes / (1024 * 1024)];
-    VVAlert(_session.desktopName ?: [_server displayName],
-            [NSString stringWithFormat:L(@"info.text"), [_server address], (int)size.width, (int)size.height, received]);
+    NSString *title = _session.desktopName ?: [_server displayName];
+    NSString *text =
+        [NSString stringWithFormat:L(@"info.text"), [_server address], (int)size.width, (int)size.height, received];
+    if (!_direct) {
+        VVAlert(title, text);
+        return;
+    }
+    // The direct toolbar has no help button: offer it here.
+    [self cancelDrag];
+    [self restartAutohide];
+    _infoAlert = [[UIAlertView alloc] initWithTitle:title message:text delegate:self
+                                  cancelButtonTitle:L(@"ok") otherButtonTitles:L(@"help"), nil];
+    [_infoAlert show];
 }
 
 - (void)showHelp

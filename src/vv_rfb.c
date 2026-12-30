@@ -25,8 +25,20 @@ enum {
     ENC_DESKTOP_SIZE = -223,
     ENC_LAST_RECT = -224,
     ENC_COMPRESS_0 = -256,
-    ENC_EXT_DESKTOP_SIZE = -308
+    ENC_EXT_DESKTOP_SIZE = -308,
+    ENC_FENCE = -312,
+    ENC_CONTINUOUS = -313
 };
+
+enum {
+    MSG_CONTINUOUS = 150, // EndOfContinuousUpdates / EnableContinuousUpdates
+    MSG_FENCE = 248,
+    FENCE_MAX_PAYLOAD = 64
+};
+// Fence flags: BlockBefore, BlockAfter, SyncNext. Messages are read, processed and answered one
+// after the other by one thread, so all three hold without doing anything.
+#define FENCE_SUPPORTED 7u
+#define FENCE_REQUEST 0x80000000u
 
 void vv_options_default(vv_options *o)
 {
@@ -34,6 +46,7 @@ void vv_options_default(vv_options *o)
     o->view_only = 0;
     o->jpeg_quality = 6;
     o->compress_level = 6;
+    o->flow_control = 0;
 }
 
 vv_client *vv_client_new(const vv_callbacks *cb, const vv_options *opt)
@@ -121,6 +134,15 @@ uint64_t vv_client_bytes_in(const vv_client *c)
     return n;
 }
 
+void vv_client_get_stats(const vv_client *c, vv_stats *s)
+{
+    vv_client *m = (vv_client *)c;
+    pthread_mutex_lock(&m->out_lock);
+    *s = m->stats;
+    s->bytes_in = m->bytes_in;
+    pthread_mutex_unlock(&m->out_lock);
+}
+
 // ---- client to server messages ----
 
 static void put16(uint8_t *p, unsigned v)
@@ -154,6 +176,19 @@ static void request_update(vv_client *c, int incremental, int if_ready)
 }
 
 void vv_client_request_full(vv_client *c) { request_update(c, 0, 1); }
+
+// Turns continuous updates on for the whole screen, or moves the area after a resize.
+static void enable_continuous(vv_client *c)
+{
+    uint8_t m[10] = {MSG_CONTINUOUS, 1};
+    put16(m + 6, (unsigned)c->width);
+    put16(m + 8, (unsigned)c->height);
+    vv_send(c, m, sizeof(m), NULL, 0, 0);
+    c->continuous = 1;
+    pthread_mutex_lock(&c->out_lock);
+    c->stats.continuous = 1;
+    pthread_mutex_unlock(&c->out_lock);
+}
 
 void vv_client_pointer(vv_client *c, int x, int y, int buttons)
 {
@@ -390,6 +425,10 @@ static void send_formats(vv_client *c)
     list[n++] = ENC_DESKTOP_SIZE;
     list[n++] = ENC_EXT_DESKTOP_SIZE;
     list[n++] = ENC_LAST_RECT;
+    if (c->opt.flow_control) {
+        list[n++] = ENC_FENCE;
+        list[n++] = ENC_CONTINUOUS;
+    }
     if (c->cb.decode_jpeg && c->opt.jpeg_quality >= 0)
         list[n++] = ENC_QUALITY_0 + (c->opt.jpeg_quality > 9 ? 9 : c->opt.jpeg_quality);
     if (c->opt.compress_level >= 0)
@@ -451,6 +490,11 @@ static int framebuffer_update(vv_client *c)
         return -1;
     unsigned count = vv_be16(p + 1);
     int resized = 0;
+    uint64_t start = vv_now_us(), waited = c->wait_us;
+
+    // Ask for the next one now: the server can prepare it while this one arrives and is decoded.
+    if (!c->continuous && !c->lockstep)
+        request_update(c, 1, 0);
 
     for (unsigned i = 0; i < count; i++) {
         if (!(p = vv_get(c, 12)))
@@ -496,7 +540,45 @@ static int framebuffer_update(vv_client *c)
     }
     if (c->cb.frame_done)
         c->cb.frame_done(c->cb.ctx);
-    request_update(c, !resized, 0);
+
+    uint64_t total = vv_now_us() - start;
+    waited = c->wait_us - waited;
+    pthread_mutex_lock(&c->out_lock);
+    c->stats.frames++;
+    c->stats.wait_us += waited;
+    c->stats.busy_us += total > waited ? total - waited : 0;
+    pthread_mutex_unlock(&c->out_lock);
+
+    if (resized) {
+        if (c->continuous)
+            enable_continuous(c); // first: a server may drop pending requests here
+        request_update(c, 0, 0);
+    } else if (!c->continuous && c->lockstep) {
+        request_update(c, 1, 0);
+    }
+    return 0;
+}
+
+static int server_fence(vv_client *c)
+{
+    const uint8_t *p = vv_get(c, 8);
+    if (!p)
+        return -1;
+    uint32_t flags = vv_be32(p + 3);
+    unsigned len = p[7];
+    if (len > FENCE_MAX_PAYLOAD)
+        return vv_fail(c, VV_ERR_PROTOCOL, "Fence payload too long (%u bytes)", len);
+    uint8_t m[9 + FENCE_MAX_PAYLOAD] = {MSG_FENCE};
+    if (vv_read(c, m + 9, len))
+        return -1;
+    if (!(flags & FENCE_REQUEST)) // a reply, but we never ask
+        return 0;
+    put32(m + 4, flags & FENCE_SUPPORTED);
+    m[8] = (uint8_t)len;
+    vv_send(c, m, 9 + len, NULL, 0, 0);
+    pthread_mutex_lock(&c->out_lock);
+    c->stats.fences++;
+    pthread_mutex_unlock(&c->out_lock);
     return 0;
 }
 
@@ -541,6 +623,13 @@ int vv_client_run(vv_client *c)
             break;
         case 3:
             server_cut_text(c);
+            break;
+        case MSG_CONTINUOUS: // the server supports them (we never turn them off)
+            if (!c->continuous)
+                enable_continuous(c);
+            break;
+        case MSG_FENCE:
+            server_fence(c);
             break;
         default:
             vv_fail(c, VV_ERR_PROTOCOL, "Unknown message type %u from the server", *p);

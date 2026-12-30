@@ -46,7 +46,8 @@
         // No copy: the image points into the locked framebuffer and is gone before unlock.
         CGDataProviderRef provider =
             CGDataProviderCreateWithData(NULL, fb + y * (size_t)w + x, ((rh - 1) * (size_t)w + rw) * 4, NULL);
-        CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+        static CGColorSpaceRef rgb;
+        if (!rgb) rgb = CGColorSpaceCreateDeviceRGB();     // drawRect: runs on the main thread only
         CGImageRef img = CGImageCreate(rw, rh, 8, 32, (size_t)w * 4, rgb,
                                        kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaNoneSkipFirst,
                                        provider, NULL, false, kCGRenderingIntentDefault);
@@ -61,7 +62,6 @@
             CGImageRelease(img);
             drawn = YES;
         }
-        CGColorSpaceRelease(rgb);
         CGDataProviderRelease(provider);
     }];
     if (!drawn) CGContextFillRect(ctx, rect);

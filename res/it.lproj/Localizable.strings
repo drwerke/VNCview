@@ -18,6 +18,11 @@
 "edit.viewOnly" = "Sola visione";
 "edit.fit" = "Adatta allo schermo";
 "edit.qualityFooter" = "Qualità dell'immagine. Riducila sulle reti lente.";
+"edit.sectionTouch" = "Modalità tocco";
+"edit.touchFooter" = "Automatico usa il tocco diretto quando il server è un iPhone o un iPad (iVNC).";
+"touch.auto" = "Automatico";
+"touch.desktop" = "Computer";
+"touch.direct" = "iOS";
 "edit.invalidTitle" = "Indirizzo non valido";
 "edit.invalid" = "Inserisci un nome host o un indirizzo IP e una porta tra 1 e 65535.";
 "quality.auto" = "Auto";
@@ -49,6 +54,9 @@
 "tb.zoom" = "Adatta o dimensione reale";
 "tb.clipboard" = "Invia appunti";
 "tb.info" = "Informazioni";
+"tb.home" = "Tasto Home";
+"tb.lock" = "Tasto di blocco";
+"tb.show" = "Mostra la barra";
 "clipboard.empty" = "Gli appunti non contengono testo.";
 "info.text" = "%1$@\n%2$d × %3$d\nRicevuti: %4$@";
 "help.sectionOptions" = "Opzioni";
@@ -65,6 +73,13 @@
 "help.doubleTap" = "Adatta / dimensione reale: usa il pulsante nella barra, o tocca due volte il margine nero (ovunque in sola visione).";
 "help.threeTap" = "Tocco con tre dita: nascondi o mostra la barra.";
 "help.trackpad" = "Modalità trackpad: un dito muove il puntatore, i tocchi cliccano dov'è il puntatore, tieni premuto per trascinare.";
+"help.sectionDirect" = "Tocco diretto (dispositivi iOS)";
+"help.directIntro" = "Si usa quando il server è un iPhone o un iPad. Si può scegliere per ogni server in Modifica server, Modalità tocco. I gesti qui sopra valgono per la modalità computer.";
+"help.directTouch" = "Un dito funziona come sul dispositivo: tocco, strisciata, scorrimento, pressione prolungata, trascinamento.";
+"help.directZoom" = "Due dita: pizzica per ingrandire e trascina per spostare la visuale. Il dispositivo riceve un solo dito.";
+"help.directFit" = "Doppio tocco con due dita: adatta allo schermo o dimensione reale.";
+"help.directButtons" = "Tasti Home e blocco nella barra: tocca per premere, tieni premuto per mantenerlo (al massimo 5 s). Due tocchi su Home per il doppio clic.";
+"help.directToolbar" = "La barra si nasconde dopo 3 secondi. Torna con la linguetta sul bordo destro o con un tocco a tre dita.";
 "help.keyboard" = "Il pulsante tastiera mostra la tastiera con tasti extra. Fn passa a F1–F12.";
 "help.modifiers" = "Ctrl, Alt, Cmd e Shift restano premuti per il tasto successivo.";
 "help.clipboard" = "Il pulsante appunti invia al server il testo copiato (solo caratteri Latin-1).";

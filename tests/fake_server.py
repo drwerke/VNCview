@@ -338,6 +338,16 @@ class Screen:
         return struct.pack("<II", self.w, self.h) + struct.pack(f"<{len(self.fb)}I", *self.fb)
 
 
+FENCE_REQUEST = 0x80000000
+
+
+def fence(flags, payload=b"", length=None):
+    return struct.pack(">B3xIB", 248, flags, len(payload) if length is None else length) + payload
+
+
+END_OF_CONTINUOUS = b"\x96"
+
+
 def update(rects, count=None):
     return struct.pack(">BBH", 0, 0, len(rects) if count is None else count) + b"".join(rects)
 
@@ -389,6 +399,11 @@ class Peer:
         elif t == 6:
             n = struct.unpack(">3xI", self.recv(7))[0]
             fields = self.recv(n)
+        elif t == 150:  # EnableContinuousUpdates
+            fields = struct.unpack(">BHHHH", self.recv(9))
+        elif t == 248:  # Fence
+            flags, n = struct.unpack(">3xIB", self.recv(8))
+            fields = (flags, self.recv(n))
         else:
             raise AssertionError(f"unknown client message {t}")
         self.messages.append((t, fields))

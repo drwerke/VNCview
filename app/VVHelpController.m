@@ -13,6 +13,8 @@
         _sections = @[ @[ @"help.clipboardOption" ],
                        @[ @"help.tap", @"help.twoTap", @"help.longPress", @"help.twoPan", @"help.onePan",
                           @"help.pinch", @"help.doubleTap", @"help.threeTap", @"help.trackpad" ],
+                       @[ @"help.directIntro", @"help.directTouch", @"help.directZoom", @"help.directFit",
+                          @"help.directButtons", @"help.directToolbar" ],
                        @[ @"help.keyboard", @"help.modifiers", @"help.clipboard" ],
                        @[ @"security.warning" ] ];
     }
@@ -36,7 +38,8 @@
 
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s
 {
-    NSArray *keys = @[ @"help.sectionOptions", @"help.sectionGestures", @"help.sectionKeyboard", @"help.sectionSecurity" ];
+    NSArray *keys = @[ @"help.sectionOptions", @"help.sectionGestures", @"help.sectionDirect",
+                       @"help.sectionKeyboard", @"help.sectionSecurity" ];
     return L(keys[s]);
 }
 

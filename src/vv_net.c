@@ -111,6 +111,21 @@ void vv_send(vv_client *c, const void *head, size_t head_len, const void *body, 
     pthread_mutex_unlock(&c->out_lock);
 }
 
+uint64_t vv_now_us(void)
+{
+#ifdef __APPLE__ // clock_gettime is iOS 10+
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (uint64_t)tv.tv_sec * 1000000 + (uint64_t)tv.tv_usec;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000 + (uint64_t)ts.tv_nsec / 1000;
+#endif
+}
+
+static int64_t now_ms(void) { return (int64_t)(vv_now_us() / 1000); }
+
 // Receives at least one byte into dst. Waits for input, flushing pending output meanwhile.
 static ssize_t receive(vv_client *c, void *dst, size_t max)
 {
@@ -148,7 +163,10 @@ static ssize_t receive(vv_client *c, void *dst, size_t max)
         if (pending)
             FD_SET(c->fd, &wr);
         int top = c->fd > c->wake[0] ? c->fd : c->wake[0];
-        if (select(top + 1, &rd, &wr, NULL, NULL) < 0) {
+        uint64_t before = vv_now_us();
+        int ready = select(top + 1, &rd, &wr, NULL, NULL);
+        c->wait_us += vv_now_us() - before;
+        if (ready < 0) {
             if (errno != EINTR)
                 return vv_fail(c, VV_ERR_IO, "select: %s", strerror(errno));
             continue;
@@ -245,19 +263,6 @@ uint8_t *vv_scratch(vv_client *c, size_t n)
         c->tmp_cap = n;
     }
     return c->tmp;
-}
-
-static int64_t now_ms(void)
-{
-#ifdef __APPLE__ // clock_gettime is iOS 10+
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    return (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
-#else
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-#endif
 }
 
 // Returns a connected non-blocking socket, or -1 with *error set (0: stopped).

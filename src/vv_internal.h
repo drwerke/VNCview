@@ -74,6 +74,11 @@ struct vv_client {
     int ready;      // handshake done: input messages may be sent
     int in_w, in_h; // copy of width/height for the sender threads
     uint64_t bytes_in;
+    vv_stats stats; // bytes_in unused here
+
+    // Network thread only.
+    int continuous;   // ContinuousUpdates enabled
+    uint64_t wait_us; // total time spent waiting for input
 
     vv_buf in;
     uint8_t *cbuf;   // compressed input chunk
@@ -85,6 +90,8 @@ struct vv_client {
     // Test hook: when n_encodings > 0 SetEncodings sends this list instead of the built-in one.
     const int32_t *test_encodings;
     int n_encodings;
+    // Test hook (vvbench): 1 = ask for the next update only after the whole previous one.
+    int lockstep;
 };
 
 static inline uint32_t vv_be16(const uint8_t *p) { return (uint32_t)p[0] << 8 | p[1]; }
@@ -103,6 +110,7 @@ static inline uint32_t vv_pixel(const uint8_t *p)
 }
 
 // ---- vv_net.c ----
+uint64_t vv_now_us(void); // for measuring intervals
 int vv_fail(vv_client *c, vv_err code, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 int vv_stopped(vv_client *c);
 // Makes at least n (<= VV_BUF_SIZE) contiguous bytes available at c->in.p + c->in.r.

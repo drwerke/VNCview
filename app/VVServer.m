@@ -58,6 +58,15 @@ static BOOL VVParseNumber(NSString *s, BOOL display, int *port)
     return o;
 }
 
+- (BOOL)usesDirectTouchForDesktopName:(NSString *)name
+{
+    if (_touchMode != VVTouchModeAuto) return _touchMode == VVTouchModeDirect;
+    if (![name length]) return NO;
+    if ([name caseInsensitiveCompare:@"iVNC"] == NSOrderedSame) return YES;
+    return [name rangeOfString:@"iPhone" options:NSCaseInsensitiveSearch].location != NSNotFound
+        || [name rangeOfString:@"iPad" options:NSCaseInsensitiveSearch].location != NSNotFound;
+}
+
 + (NSString *)hostFromInput:(NSString *)input port:(int *)port
 {
     NSString *s = [input stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
@@ -102,6 +111,8 @@ static BOOL VVParseNumber(NSString *s, BOOL display, int *port)
         s.viewOnly = [d[@"viewOnly"] boolValue];
         s.scaleToFit = [d[@"fit"] boolValue];
         s.quality = [d[@"quality"] integerValue];
+        NSInteger touch = [d[@"touch"] integerValue];   // absent in 0.1.0 entries: automatic
+        s.touchMode = touch == VVTouchModeDesktop || touch == VVTouchModeDirect ? touch : VVTouchModeAuto;
         [out addObject:s];
     }
     return out;
@@ -112,7 +123,8 @@ static BOOL VVParseNumber(NSString *s, BOOL display, int *port)
     NSMutableArray *a = [NSMutableArray array];
     for (VVServer *s in servers)
         [a addObject:@{ @"id": s.identifier, @"name": s.name, @"host": s.host, @"port": @(s.port),
-                        @"viewOnly": @(s.viewOnly), @"fit": @(s.scaleToFit), @"quality": @(s.quality) }];
+                        @"viewOnly": @(s.viewOnly), @"fit": @(s.scaleToFit), @"quality": @(s.quality),
+                        @"touch": @(s.touchMode) }];
     NSUserDefaults *u = [NSUserDefaults standardUserDefaults];
     [u setObject:a forKey:kServersKey];
     [u synchronize];

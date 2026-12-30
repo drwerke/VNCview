@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later
      Copyright (C) 2026 VNCview contributors -->
-# VNCview 0.1.0
+# VNCview 0.2.0
 
 <img src="res/artwork.png" width="128" alt="VNCview icon">
 
@@ -13,7 +13,7 @@ Italian version: [README.it.md](README.it.md).
 armv7 and armv7s devices running iOS 6, jailbroken with AppSync Unified: iPhone 3GS, 4, 4S, 5; iPad 2, 3, 4; iPad mini
 (1st generation). One package for iPhone and iPad. No arm64, no armv6.
 
-**0.1.0 is a first pre-release.** "Builds" and "passes the host tests" do not mean that a feature has been tried on a
+**0.2.0 is an early pre-release.** "Builds" and "passes the host tests" do not mean that a feature has been tried on a
 device: assume it has not unless the [changelog](CHANGELOG.md) says so.
 
 ## Features
@@ -28,6 +28,8 @@ device: assume it has not unless the [changelog](CHANGELOG.md) says so.
 
 ## Gestures
 
+### Desktop (mouse)
+
 | Gesture | Action |
 |---|---|
 | one-finger tap | left click |
@@ -40,6 +42,24 @@ device: assume it has not unless the [changelog](CHANGELOG.md) says so.
 
 The **trackpad mode** button in the toolbar makes the screen work like a laptop trackpad: the finger moves the pointer
 instead of clicking where it touches.
+
+### Direct touch (iOS devices)
+
+For viewing another iPhone or iPad. Each server has a **Touch mode** setting: *Automatic* (default) uses direct touch
+when the server's desktop name is `iVNC` or contains "iPhone" or "iPad"; *Desktop* and *iOS device* force one or the
+other. View-only connections never use it.
+
+| Gesture | Action |
+|---|---|
+| one finger | touches the remote screen as it is: tap, swipe, scroll, touch and hold, drag |
+| two fingers, pinch or drag | zoom and move the local view (the remote receives one finger only) |
+| two-finger double tap | fit to screen / 1:1 |
+| Home button (toolbar) | Home: tap to press, hold to keep it pressed, tap twice for a double click |
+| Lock button (toolbar) | the lock button, in the same way |
+| three-finger tap, or the handle at the right edge | show the toolbar (it hides after 3 s) |
+
+The screen starts fitted and no pointer is drawn. Home and lock are sent as the right and middle mouse buttons, which
+is what iVNC expects; the server releases them after 5 s at most.
 
 ## Security
 
@@ -56,6 +76,26 @@ itself, or the computer has to forward on its local network (`-L 0.0.0.0:5901:..
 unencrypted. For access from the device over an untrusted network, a VPN is the simplest choice.
 
 This also works with [iVNC](docs/SERVERS.md), a VNC server for another jailbroken iOS 6 device.
+
+## Enhanced compatibility with iVNC
+
+[iVNC](https://github.com/drwerke/ivnc) is a VNC server for jailbroken iOS 6 by the same author. VNCview and iVNC
+are made to work together:
+
+- VNCview recognises iVNC by its desktop name and switches to **direct touch** by itself (per-server setting
+  "Touch mode": Automatic / Desktop / iOS device). One finger works as on the device; two fingers zoom and move the view.
+- The toolbar has **Home** (iVNC's right button: held as long as your finger, 5 s at most, so Siri and the double click
+  for the multitasking bar work) and **Lock** (middle button).
+- Encodings: iVNC's software encoders (Tight with JPEG, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw). iVNC's H.264 is
+  offered only to viewers that ask for it; VNCview does not, so it gets Tight or ZRLE.
+- Tested: pixel-exact interop with a host build of iVNC in `make test`; an iPhone 3GS viewed from an iPad 4.
+- Speed: requests are pipelined (the next update is asked for as soon as the current one starts arriving). Measured
+  3GS → iPad 4 on Wi-Fi: about 10 frames/s with Tight JPEG, 4–5 lossless; the limit is the 3GS (about 35 ms capture
+  plus 60 ms JPEG per frame). Fence and ContinuousUpdates are implemented but off by default: with iVNC 0.1.2's flow
+  window they were slower on high-latency Wi-Fi.
+- iVNC notes: one viewer at a time; VNC passwords count 6–8 characters; screens above 1024x768 are sent at half size
+  by default (iPad 4: 768x1024); arrow keys have no effect on iOS. VNC is unencrypted: use iVNC's default SSH tunnel or
+  its LAN option only on a network you trust.
 
 ## Compatibility
 

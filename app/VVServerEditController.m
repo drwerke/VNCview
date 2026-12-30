@@ -17,6 +17,8 @@ enum { FieldName, FieldHost, FieldPort, FieldPassword, FieldCount };
     UISwitch *_viewOnly;
     UISwitch *_fit;
     UISegmentedControl *_quality;
+    UISegmentedControl *_touch;
+    UITableViewCell *_touchCell;
 }
 
 - (id)initWithServer:(VVServer *)server
@@ -63,6 +65,16 @@ enum { FieldName, FieldHost, FieldPort, FieldPassword, FieldCount };
     return cell;
 }
 
+- (UITableViewCell *)cellWithSegments:(UISegmentedControl *)segments
+{
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    segments.frame = CGRectInset(cell.contentView.bounds, 8, 6);
+    segments.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [cell.contentView addSubview:segments];
+    return cell;
+}
+
 - (void)viewDidLoad
 {
     [super viewDidLoad];
@@ -75,11 +87,9 @@ enum { FieldName, FieldHost, FieldPort, FieldPassword, FieldCount };
     _fit = [[UISwitch alloc] initWithFrame:CGRectZero];
     _quality = [[UISegmentedControl alloc] initWithItems:@[ L(@"quality.auto"), L(@"quality.high"),
                                                             L(@"quality.medium"), L(@"quality.low") ]];
-    UITableViewCell *q = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    q.selectionStyle = UITableViewCellSelectionStyleNone;
-    _quality.frame = CGRectInset(q.contentView.bounds, 8, 6);
-    _quality.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [q.contentView addSubview:_quality];
+    UITableViewCell *q = [self cellWithSegments:_quality];
+    _touch = [[UISegmentedControl alloc] initWithItems:@[ L(@"touch.auto"), L(@"touch.desktop"), L(@"touch.direct") ]];
+    _touchCell = [self cellWithSegments:_touch];
     _optionCells = @[ [self cellWithSwitch:_viewOnly label:L(@"edit.viewOnly")],
                       [self cellWithSwitch:_fit label:L(@"edit.fit")], q ];
 
@@ -91,6 +101,7 @@ enum { FieldName, FieldHost, FieldPort, FieldPassword, FieldCount };
     _viewOnly.on = s.viewOnly;
     _fit.on = s.scaleToFit;
     _quality.selectedSegmentIndex = s.quality;
+    _touch.selectedSegmentIndex = s.touchMode;
 
     self.navigationItem.rightBarButtonItem =
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(save)];
@@ -112,6 +123,7 @@ enum { FieldName, FieldHost, FieldPort, FieldPassword, FieldCount };
     s.viewOnly = _viewOnly.on;
     s.scaleToFit = _fit.on;
     s.quality = _quality.selectedSegmentIndex;
+    s.touchMode = _touch.selectedSegmentIndex;
     if (!VVKeychainSetPassword(s.identifier, _fields[FieldPassword].text))
         VVAlert(L(@"keychain.failed"), nil);
     if (self.onSave) self.onSave(s);
@@ -129,26 +141,26 @@ enum { FieldName, FieldHost, FieldPort, FieldPassword, FieldCount };
     return NO;
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 3; }
 
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s
 {
-    return s == 0 ? [_fieldCells count] : [_optionCells count];
+    return s == 0 ? [_fieldCells count] : s == 1 ? 1 : [_optionCells count];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip
 {
-    return ip.section == 0 ? _fieldCells[ip.row] : _optionCells[ip.row];
+    return ip.section == 0 ? _fieldCells[ip.row] : ip.section == 1 ? _touchCell : _optionCells[ip.row];
 }
 
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s
 {
-    return L(s == 0 ? @"edit.sectionServer" : @"edit.sectionOptions");
+    return L(s == 0 ? @"edit.sectionServer" : s == 1 ? @"edit.sectionTouch" : @"edit.sectionOptions");
 }
 
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s
 {
-    return s == 0 ? L(@"security.warning") : L(@"edit.qualityFooter");
+    return L(s == 0 ? @"security.warning" : s == 1 ? @"edit.touchFooter" : @"edit.qualityFooter");
 }
 
 @end
