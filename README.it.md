@@ -29,7 +29,8 @@ stata provata su un dispositivo: si consideri non provata, salvo indicazione nel
 
 ## H.264
 
-**Non ancora provato nell'app su un dispositivo.** Per i server che mandano il movimento in H.264, come iVNC su un
+**Provato sui dispositivi:** un iPhone 3GS (iVNC) visto da un iPad 4 con l'installazione da Cydia, decodifica
+hardware, circa 9 ms a fotogramma. Per i server che mandano il movimento in H.264, come iVNC su un
 dispositivo con codificatore hardware: molti meno dati di Tight durante lo scorrimento, cosa che conta soprattutto su
 Wi-Fi lento o tunnel SSH.
 
@@ -116,7 +117,7 @@ sono fatti per funzionare insieme:
   clic per il multitasking) e **Standby** (tasto centrale).
 - Il pulsante Informazioni apre un riquadro con fotogrammi/s, KB/s e round trip di rete (misurato con i Fence RFB),
   aggiornato ogni secondo: serve a vedere con cosa lavora l'impostazione `Network` "auto" di iVNC.
-- Codifiche: l'H.264 di iVNC mentre lo schermo si muove (vedi [H.264](#h264); non ancora provato con un dispositivo),
+- Codifiche: l'H.264 di iVNC mentre lo schermo si muove (vedi [H.264](#h264); provato con un iPhone 3GS),
   e altrimenti quelle software (Tight con JPEG, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw).
 - Provato: interoperabilità con pixel identici con iVNC compilato per PC in `make test`; un iPhone 3GS visto da un iPad 4.
 - Velocità: VNCview offre Fence e ContinuousUpdates, quindi iVNC manda gli aggiornamenti senza aspettare ogni volta

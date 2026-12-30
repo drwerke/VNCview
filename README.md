@@ -29,7 +29,8 @@ device: assume it has not unless the [changelog](CHANGELOG.md) says so.
 
 ## H.264
 
-**Not yet tried in the app on a device.** For servers that send motion as H.264, such as iVNC on a device with a
+**Tried on devices:** an iPhone 3GS (iVNC) viewed from an iPad 4 with the Cydia install, hardware decoder, about
+9 ms per frame. For servers that send motion as H.264, such as iVNC on a device with a
 hardware encoder: much less data than Tight while scrolling, which counts most on slow Wi-Fi or SSH tunnels.
 
 - Each server has an **H.264 video** setting: *Automatic* (default) or *Off*.
@@ -114,7 +115,7 @@ are made to work together:
   for the multitasking bar work) and **Lock** (middle button).
 - The Info button opens a panel with frames/s, KB/s and the network round trip (measured with RFB Fence), updated
   every second: useful to see what iVNC's `Network` "auto" is working with.
-- Encodings: iVNC's H.264 while the screen moves (see [H.264](#h264); not yet tried against a device), and its
+- Encodings: iVNC's H.264 while the screen moves (see [H.264](#h264); tried with an iPhone 3GS), and its
   software encoders (Tight with JPEG, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw) otherwise.
 - Tested: pixel-exact interop with a host build of iVNC in `make test`; an iPhone 3GS viewed from an iPad 4.
 - Speed: VNCview offers Fence and ContinuousUpdates, so iVNC sends updates without waiting for a request each time.

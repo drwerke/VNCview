@@ -2,13 +2,15 @@
      Copyright (C) 2026 VNCview contributors -->
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-30
 
 - H.264 video (encoding 50, "Open H.264"), for iVNC and other servers that send it. Software decoder (FFmpeg 7.1.6,
   LGPL, see THIRD_PARTY.md) and, with the Cydia install only (refused inside the app sandbox), the hardware decoder of
   iOS through the private VideoToolbox. New per-server setting "H.264 video" (Automatic / Off); Automatic offers it up
-  to a screen size that depends on the device. The information panel shows the decoder and ms per frame.
-  **Not yet tried in the app on a device.** Measured on an iPad 4 with command line tests of the same code: 768x1024,
+  to a screen size that depends on the device. The information panel shows the decoder and ms per frame, and why the
+  hardware decoder was given up (error code) when the software one took over.
+  Tried in the app: an iPhone 3GS (iVNC, 320x480) viewed from an iPad 4 with the Cydia install, hardware decoder,
+  about 9 ms per frame; the app is not sandboxed there. Measured on an iPad 4 with command line tests of the same code: 768x1024,
   hardware 16 ms per frame (about 2 ms of CPU), software 10 ms (scrolling page) to 23 ms (mostly changing screen).
 - The app grows from about 400 KB to 2.1 MB (two architectures), the .ipa from about 240 KB to 1 MB.
 - Connection information is now a panel over the picture, refreshed every second (Info button to open and close, or tap
