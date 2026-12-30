@@ -15,7 +15,7 @@ SDK ?= $(TC)/iPhoneOS9.3.sdk
 BUILD := build
 ARCHS := armv7 armv7s
 NAME := VNCview
-VERSION := 0.2.0
+VERSION := 0.3.0
 BUNDLE := io.github.drwerke.vncview
 FLAGS = -target $(1)-apple-ios6.0 -arch $(1) -isysroot $(SDK) -miphoneos-version-min=6.0
 # Bug of clang 11 (the compiler of this toolchain) on armv7: its last instruction scheduler can swap a store and a load of

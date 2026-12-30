@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later
      Copyright (C) 2026 VNCview contributors -->
-# VNCview 0.2.0
+# VNCview 0.3.0
 
 <img src="res/artwork.png" width="128" alt="VNCview icon">
 
@@ -13,7 +13,7 @@ Italian version: [README.it.md](README.it.md).
 armv7 and armv7s devices running iOS 6, jailbroken with AppSync Unified: iPhone 3GS, 4, 4S, 5; iPad 2, 3, 4; iPad mini
 (1st generation). One package for iPhone and iPad. No arm64, no armv6.
 
-**0.2.0 is an early pre-release.** "Builds" and "passes the host tests" do not mean that a feature has been tried on a
+**0.3.0 is an early pre-release.** "Builds" and "passes the host tests" do not mean that a feature has been tried on a
 device: assume it has not unless the [changelog](CHANGELOG.md) says so.
 
 ## Features
@@ -89,10 +89,12 @@ are made to work together:
 - Encodings: iVNC's software encoders (Tight with JPEG, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw). iVNC's H.264 is
   offered only to viewers that ask for it; VNCview does not, so it gets Tight or ZRLE.
 - Tested: pixel-exact interop with a host build of iVNC in `make test`; an iPhone 3GS viewed from an iPad 4.
-- Speed: requests are pipelined (the next update is asked for as soon as the current one starts arriving). Measured
-  3GS → iPad 4 on Wi-Fi: about 10 frames/s with Tight JPEG, 4–5 lossless; the limit is the 3GS (about 35 ms capture
-  plus 60 ms JPEG per frame). Fence and ContinuousUpdates are implemented but off by default: with iVNC 0.1.2's flow
-  window they were slower on high-latency Wi-Fi.
+- Speed: VNCview offers Fence and ContinuousUpdates, so iVNC sends updates without waiting for a request each time.
+  **Use iVNC 0.1.3 or later** (its `Network` setting "auto" sizes the flow window from the measured round trip): in a
+  host simulation with 150 ms round trip, 19.7 / 15.0 frames/s (small / large frames) against 13 with pipelined
+  requests. With iVNC 0.1.2 continuous updates are slower on high-latency Wi-Fi (10 / 5 frames/s). Not yet measured
+  on devices with 0.3.0; with 0.2.0 (pipelined) an iPhone 3GS viewed from an iPad 4 gave about 10 frames/s with Tight
+  JPEG, the limit being the 3GS (about 35 ms capture plus 60 ms JPEG per frame).
 - iVNC notes: one viewer at a time; VNC passwords count 6–8 characters; screens above 1024x768 are sent at half size
   by default (iPad 4: 768x1024); arrow keys have no effect on iOS. VNC is unencrypted: use iVNC's default SSH tunnel or
   its LAN option only on a network you trust.

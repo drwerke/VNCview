@@ -2,10 +2,13 @@
      Copyright (C) 2026 VNCview contributors -->
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-30
 
+- Fence and ContinuousUpdates offered by default (`flow_control` = 1): with iVNC 0.1.3 (`Network` auto) updates no
+  longer wait for a request. Host simulation, 150 ms round trip: 19.7 / 15.0 frames/s against 13 pipelined. With
+  iVNC 0.1.2 slower on high-latency links: update iVNC. Not yet measured on devices.
 - Cydia package (`make deb`, checked by `make debcheck`): the app in `/Applications` with the same binary as the .ipa and
-  its own rounded icons. Installed with dpkg on an iPhone 3GS and an iPad 4 (iOS 6): the app starts from `/Applications`. postinst/postrm do not
+  its own rounded icons. The 0.2.0 package was installed with dpkg on an iPhone 3GS and an iPad 4 (iOS 6): the app starts from `/Applications`. postinst/postrm do not
   need the `id` command, which some devices lack.
 - `lginstall -u BUNDLE_ID` uninstalls the AppSync user app (needed before installing the Cydia package).
 - `tests/latency_sim.py`: frames per second through a proxy that adds a round trip, against a host build of iVNC.

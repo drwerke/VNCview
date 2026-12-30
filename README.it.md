@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later
      Copyright (C) 2026 VNCview contributors -->
-# VNCview 0.2.0
+# VNCview 0.3.0
 
 <img src="res/artwork.png" width="128" alt="Icona di VNCview">
 
@@ -13,7 +13,7 @@ Versione inglese: [README.md](README.md).
 Dispositivi armv7 e armv7s con iOS 6, con jailbreak e AppSync Unified: iPhone 3GS, 4, 4S, 5; iPad 2, 3, 4; iPad mini
 (1ª generazione). Un solo pacchetto per iPhone e iPad. Niente arm64, niente armv6.
 
-**La 0.2.0 è una delle prime pre-release.** "Si compila" e "supera i test sul computer" non vuol dire che una funzione sia
+**La 0.3.0 è una delle prime pre-release.** "Si compila" e "supera i test sul computer" non vuol dire che una funzione sia
 stata provata su un dispositivo: si consideri non provata, salvo indicazione nel [changelog](CHANGELOG.md).
 
 ## Funzioni
@@ -89,10 +89,13 @@ sono fatti per funzionare insieme:
 - Codifiche: quelle software di iVNC (Tight con JPEG, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw). L'H.264 di iVNC va solo
   ai visori che lo chiedono; VNCview non lo chiede, quindi riceve Tight o ZRLE.
 - Provato: interoperabilità con pixel identici con iVNC compilato per PC in `make test`; un iPhone 3GS visto da un iPad 4.
-- Velocità: le richieste sono anticipate (il prossimo aggiornamento è chiesto appena quello corrente inizia ad
-  arrivare). Misure 3GS → iPad 4 in Wi-Fi: circa 10 fotogrammi/s con Tight JPEG, 4–5 senza perdite; il limite è il 3GS
-  (circa 35 ms di cattura più 60 ms di JPEG per fotogramma). Fence e ContinuousUpdates sono implementati ma spenti di
-  base: con la finestra di flusso di iVNC 0.1.2 erano più lenti su Wi-Fi con latenza alta.
+- Velocità: VNCview offre Fence e ContinuousUpdates, quindi iVNC manda gli aggiornamenti senza aspettare ogni volta
+  una richiesta. **Usa iVNC 0.1.3 o successivo** (la sua impostazione `Network` "auto" regola la finestra di flusso sul
+  round trip misurato): in una simulazione sul PC con 150 ms di round trip, 19,7 / 15,0 fotogrammi/s (piccoli / grandi)
+  contro 13 con le richieste anticipate. Con iVNC 0.1.2 gli aggiornamenti continui sono più lenti su Wi-Fi con latenza
+  alta (10 / 5 fotogrammi/s). La 0.3.0 non è ancora misurata sui dispositivi; con la 0.2.0 (richieste anticipate) un
+  iPhone 3GS visto da un iPad 4 dava circa 10 fotogrammi/s con Tight JPEG, col limite nel 3GS (circa 35 ms di cattura
+  più 60 ms di JPEG per fotogramma).
 - Note su iVNC: un visore alla volta; delle password VNC contano 6–8 caratteri; gli schermi oltre 1024x768 sono inviati
   a metà misura di base (iPad 4: 768x1024); le frecce non hanno effetto su iOS. VNC non è cifrato: usa il tunnel SSH
   predefinito di iVNC, o l'accesso dal Wi-Fi solo su una rete di cui ti fidi.
