@@ -69,8 +69,8 @@ typedef struct vv_options {
     int view_only;      // 1: pointer/key/cut-text calls are ignored. Default 0.
     int jpeg_quality;   // 0..9 Tight JPEG quality pseudo-encoding, -1 = lossless only. Default 6.
     int compress_level; // 0..9 Tight/ZRLE compression pseudo-encoding. Default 6.
-    int flow_control;   // 1: offer Fence (-312) and ContinuousUpdates (-313). Default 0: with iVNC 0.1.2
-                        // (at most 2 updates in flight, 1 above 64 KB) pipelined requests were faster.
+    int flow_control;   // 1: offer Fence (-312) and ContinuousUpdates (-313). Default 1 (with iVNC 0.1.3 "auto" it is
+                        // faster than pipelining; with iVNC 0.1.2 slower on high-latency links). 0: pipelined requests.
     // Preferred encoding order is fixed by the core: Tight, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw,
     // plus pseudo-encodings DesktopSize (-223), ExtendedDesktopSize (-308), LastRect (-224),
     // Fence (-312) and ContinuousUpdates (-313) if flow_control, and the quality/compress levels above.

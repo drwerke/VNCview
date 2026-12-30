@@ -46,7 +46,7 @@ void vv_options_default(vv_options *o)
     o->view_only = 0;
     o->jpeg_quality = 6;
     o->compress_level = 6;
-    o->flow_control = 0;
+    o->flow_control = 1;
 }
 
 vv_client *vv_client_new(const vv_callbacks *cb, const vv_options *opt)

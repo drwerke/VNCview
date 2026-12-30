@@ -153,7 +153,7 @@ def test_versions():
     assert server.peer.shared == 0 and -26 not in server.peer.encodings
     result, server = session(lambda p: None, "-q", "9", "--jpeg", types=[16, 1, 2])
     assert -23 in server.peer.encodings
-    # The app default does not offer Fence/ContinuousUpdates.
+    # --no-flow: Fence/ContinuousUpdates are not offered.
     result, server = session(lambda p: None, "--no-flow")
     assert -312 not in server.peer.encodings and -313 not in server.peer.encodings
     # A password is preferred over None when both are offered.
