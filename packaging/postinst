@@ -3,7 +3,7 @@
 # Copyright (C) 2026 VNCview contributors
 # refresh the Home screen, as the mobile user; an error does not block the installation
 if command -v uicache >/dev/null 2>&1; then
-    if [ "$(id -u)" = 0 ]; then
+    if [ -w /var/root ]; then   # running as root (some devices have no id command)
         su mobile -c uicache >/dev/null 2>&1 || true
     else
         uicache >/dev/null 2>&1 || true

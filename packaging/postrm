@@ -4,7 +4,7 @@
 # after removal: take the icon away (preferences and saved passwords stay)
 if [ "$1" = remove ] || [ "$1" = purge ]; then
     if command -v uicache >/dev/null 2>&1; then
-        if [ "$(id -u)" = 0 ]; then
+        if [ -w /var/root ]; then   # running as root (some devices have no id command)
             su mobile -c uicache >/dev/null 2>&1 || true
         else
             uicache >/dev/null 2>&1 || true
