@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 VNCview contributors
+# VNC client for iPhone and iPad on iOS 6 (armv7 + armv7s), built on Linux.
+#   make ipa    -> build/VNCview.ipa
+#   make check  -> architectures, minos, symbols, signature, Info.plist, resources, personal data
+#   make tools  -> build/lginstall (for tools/phone_install.sh)
+#   make test   -> host tests (tests/run.sh)
+#   make clean
+# TC: folder with the Theos toolchain (linux/iphone) and iPhoneOS9.3.sdk (see tools/setup_toolchain.sh and README).
+TC ?= ../legacygram/toolchain
+B := $(TC)/linux/iphone/bin/
+SDK ?= $(TC)/iPhoneOS9.3.sdk
+BUILD := build
+ARCHS := armv7 armv7s
+NAME := VNCview
+VERSION := 0.1.0
+BUNDLE := io.github.drwerke.vncview
+FLAGS = -target $(1)-apple-ios6.0 -arch $(1) -isysroot $(SDK) -miphoneos-version-min=6.0
+# Bug of clang 11 (the compiler of this toolchain) on armv7: its last instruction scheduler can swap a store and a load of
+# the same address, so the program reads a stale value or crashes. These options turn off that pass and the alias analysis
+# it relies on. Keep them for every file compiled with this clang.
+SAFE := -mllvm -enable-aa-sched-mi=false -mllvm -post-RA-scheduler=false
+WARN := -Wall -Wextra -Wno-unused-parameter -Werror=unguarded-availability -Werror=implicit-function-declaration
+INC := -Isrc
+FRAMEWORKS := -framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore \
+              -framework ImageIO -framework Security -framework AudioToolbox
+CSRC := $(wildcard src/*.c)
+MSRC := $(wildcard app/*.m)
+HDR := $(wildcard src/*.h app/*.h)
+OBJS = $(patsubst src/%.c,$(BUILD)/$(1)/%.o,$(CSRC)) $(patsubst app/%.m,$(BUILD)/$(1)/%.o,$(MSRC))
+# res/artwork.png is for the README only, it does not go into the app
+IMAGES := $(filter-out res/artwork.png,$(wildcard res/*.png))
+LPROJ := $(wildcard res/*.lproj)
+APP := $(BUILD)/Payload/$(NAME).app
+PLIST := app/Info.plist
+ENTITLEMENTS := app/entitlements.plist
+
+.PHONY: all ipa check tools test clean
+all: ipa
+
+define ARCH_RULES
+$(BUILD)/$(1)/%.o: src/%.c $(HDR)
+	@mkdir -p $$(@D)
+	$(B)clang $(call FLAGS,$(1)) -std=gnu99 -O2 $(SAFE) $(WARN) $(INC) $$(EXTRA) -c $$< -o $$@
+$(BUILD)/$(1)/%.o: app/%.m $(HDR)
+	@mkdir -p $$(@D)
+	$(B)clang $(call FLAGS,$(1)) -x objective-c -std=gnu99 -O2 -fobjc-arc $(SAFE) $(WARN) $(INC) $$(EXTRA) -c $$< -o $$@
+# no -fobjc-arc when linking: it would look for libarclite
+$(BUILD)/$(1)/$(NAME): $(call OBJS,$(1))
+	$(B)clang $(call FLAGS,$(1)) -Wl,-dead_strip -fuse-ld=$(abspath $(B)ld) -o $$@ $$(filter %.o,$$^) -lz $(FRAMEWORKS) 2>$$@.log; \
+	  rc=$$$$?; grep -vE 'built for iOS Simulator|iOS 6.0.0 is deprecated' $$@.log >&2; exit $$$$rc
+endef
+$(foreach a,$(ARCHS),$(eval $(call ARCH_RULES,$(a))))
+
+ipa: $(foreach a,$(ARCHS),$(BUILD)/$(a)/$(NAME))
+	rm -rf $(BUILD)/Payload $(BUILD)/$(NAME).ipa
+	mkdir -p $(APP)
+	$(B)lipo -create -output $(APP)/$(NAME) $^
+	$(B)strip -S -x $(APP)/$(NAME)
+	sed -e 's/@NAME@/$(NAME)/g' -e 's/@VERSION@/$(VERSION)/g' -e 's/@BUNDLE@/$(BUNDLE)/g' $(PLIST) > $(APP)/Info.plist
+	cp $(IMAGES) LICENSE $(APP)/
+	$(if $(LPROJ),cp -r $(LPROJ) $(APP)/)
+	python3 -I tools/neutral_paths.py $(APP)/$(NAME)
+	$(B)ldid -S$(ENTITLEMENTS) -I$(BUNDLE) $(APP)/$(NAME)
+	cd $(BUILD) && zip -qryX $(NAME).ipa Payload
+	@ls -l $(BUILD)/$(NAME).ipa
+
+check: ipa
+	sh tools/check.sh $(APP) $(B) $(NAME) $(BUNDLE)
+	python3 -B tools/check_private.py $(APP)
+
+tools:
+	@mkdir -p $(BUILD)
+	$(B)clang $(call FLAGS,armv7) -O2 $(SAFE) -Wall -Wextra -Wl,-dead_strip -fuse-ld=$(abspath $(B)ld) -framework CoreFoundation -o $(BUILD)/lginstall tools/lginstall/lginstall.c
+	$(B)ldid -Stools/lginstall/entitlements.plist $(BUILD)/lginstall
+
+test:
+	tests/run.sh
+
+clean:
+	rm -rf $(BUILD)
