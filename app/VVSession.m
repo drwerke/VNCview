@@ -288,9 +288,11 @@ static int cbDecodeJPEG(void *ctx, const uint8_t *data, size_t len, uint32_t *ds
     if ([d length]) vv_client_cut_text(_client, [d bytes], MIN([d length], (NSUInteger)(1024 * 1024)));
 }
 
-- (uint64_t)bytesReceived
+- (BOOL)getStats:(vv_stats *)stats
 {
-    return _client ? vv_client_bytes_in(_client) : 0;
+    if (!_client) return NO;
+    vv_client_get_stats(_client, stats);
+    return YES;
 }
 
 - (void)readFramebuffer:(void (^)(const uint32_t *, int, int))block

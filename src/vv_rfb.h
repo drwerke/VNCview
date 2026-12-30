@@ -107,7 +107,8 @@ int vv_client_connect(vv_client *c, const char *host, int port, int timeout_s);
 int vv_client_handshake(vv_client *c, const char *password);
 // Main loop: reads server messages and decodes. With a server that supports ContinuousUpdates they
 // are enabled and updates arrive without being asked for; otherwise the next incremental
-// FramebufferUpdateRequest is sent as soon as an update starts to arrive. Fences are answered. Returns -1 with errcode VV_ERR_STOPPED when stopped, other codes on failure.
+// FramebufferUpdateRequest is sent as soon as an update starts to arrive. Fences are answered. With a server that speaks Fence the
+// client also sends its own, at most one per second and only with an update or an input message. Returns -1 with errcode VV_ERR_STOPPED when stopped, other codes on failure.
 int vv_client_run(vv_client *c);
 // Thread safe, async-signal-unsafe. Wakes vv_client_run (self-pipe) and makes it return.
 void vv_client_stop(vv_client *c);
@@ -141,6 +142,17 @@ typedef struct vv_stats {
     uint64_t wait_us;  // time spent in those updates waiting for the rest of their data
     uint32_t fences;   // server fences answered
     int continuous;    // 1: ContinuousUpdates are enabled
+    int fence;         // 1: the server speaks Fence, so the round trip is measured
+    // Frames and bytes of the last whole second (ten 100 ms slots, the running one excluded).
+    float fps;         // FramebufferUpdates completed per second
+    float kbps;        // KiB received per second
+    // Round trip measured with our own fences (see "Round trip" in vv_rfb.c): network both ways,
+    // plus what the server had queued before the answer and the client's time to get through it.
+    // Meaningful only if rtt_samples > 0; without Fence there is no estimate (rtt_samples stays 0).
+    uint32_t rtt_samples; // answers received since connect
+    uint32_t rtt_us;      // last one
+    uint32_t rtt_min_us;  // lowest of the last 10 s (the last one if none is that recent)
+    uint32_t rtt_avg_us;  // smoothed (1/8 of every new sample)
 } vv_stats;
 // Thread safe.
 void vv_client_get_stats(const vv_client *c, vv_stats *s);

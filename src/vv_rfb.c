@@ -39,6 +39,8 @@ enum {
 // after the other by one thread, so all three hold without doing anything.
 #define FENCE_SUPPORTED 7u
 #define FENCE_REQUEST 0x80000000u
+#define PROBE_EVERY_US 1000000
+#define PROBE_LEN 8 // "VVrt" and a 32-bit number
 
 void vv_options_default(vv_options *o)
 {
@@ -140,6 +142,24 @@ void vv_client_get_stats(const vv_client *c, vv_stats *s)
     pthread_mutex_lock(&m->out_lock);
     *s = m->stats;
     s->bytes_in = m->bytes_in;
+
+    uint64_t now = vv_now_us(), slot = now / VV_SLOT_US, bytes = 0;
+    uint32_t frames = 0;
+    for (int i = 0; i < VV_RATE_SLOTS; i++) {
+        uint64_t age = slot - m->rate[i].slot;
+        if (age >= 1 && age <= 10) {
+            bytes += m->rate[i].bytes;
+            frames += m->rate[i].frames;
+        }
+    }
+    s->fps = (float)frames;
+    s->kbps = (float)bytes / 1024;
+
+    uint32_t low = 0;
+    for (int i = 0; i < VV_RTT_KEEP; i++)
+        if (m->rtt[i].at && now - m->rtt[i].at <= 10000000 && (!low || m->rtt[i].us < low))
+            low = m->rtt[i].us;
+    s->rtt_min_us = low ? low : s->rtt_us;
     pthread_mutex_unlock(&m->out_lock);
 }
 
@@ -155,6 +175,76 @@ static void put32(uint8_t *p, uint32_t v)
 {
     put16(p, v >> 16);
     put16(p + 2, v & 0xffff);
+}
+
+// ---- Round trip ----
+//
+// With a server that speaks Fence (it sent one, or EndOfContinuousUpdates) we send our own, with the
+// Request bit alone. BlockBefore would let the server hold the answer until everything before it has
+// taken effect (a pending update request, for instance), BlockAfter and SyncNext would stall what
+// follows: none of that is wanted in a measurement. The answer still travels behind the updates the
+// server has already written, so the time is the network round trip plus the queue in front of it,
+// as input feels it.
+//
+// No timer: a probe leaves with the start of an update or with an input message, at most once a
+// second, so an idle screen causes no traffic at all.
+//
+// Without Fence there is no estimate: the server holds an incremental update request until the
+// screen changes, so the time to the next update says nothing about the network.
+static void probe(vv_client *c)
+{
+    uint8_t m[9 + PROBE_LEN] = {MSG_FENCE};
+    pthread_mutex_lock(&c->out_lock);
+    uint64_t now = vv_now_us();
+    int due = c->peer_fence && c->ready && (!c->probe_at || now - c->probe_at >= PROBE_EVERY_US);
+    if (due) {
+        uint32_t seq = c->probe_seq++;
+        c->probe_at = now;
+        c->probe[seq % VV_PROBES].seq = seq;
+        c->probe[seq % VV_PROBES].at = now;
+        put32(m + 4, FENCE_REQUEST);
+        m[8] = PROBE_LEN;
+        memcpy(m + 9, "VVrt", 4);
+        put32(m + 13, seq);
+    }
+    pthread_mutex_unlock(&c->out_lock);
+    if (due)
+        vv_send(c, m, sizeof(m), NULL, 0, 1);
+}
+
+// The server answered a fence: if it is one of ours still waiting, take the sample.
+static void probe_answer(vv_client *c, const uint8_t *payload, unsigned len)
+{
+    if (len != PROBE_LEN || memcmp(payload, "VVrt", 4))
+        return;
+    uint32_t seq = vv_be32(payload + 4);
+    pthread_mutex_lock(&c->out_lock);
+    uint64_t now = vv_now_us(), at = c->probe[seq % VV_PROBES].at;
+    if (at && c->probe[seq % VV_PROBES].seq == seq && now >= at && now - at < UINT32_MAX) {
+        c->probe[seq % VV_PROBES].at = 0;
+        uint32_t us = (uint32_t)(now - at);
+        vv_stats *s = &c->stats;
+        c->rtt[s->rtt_samples % VV_RTT_KEEP].at = now;
+        c->rtt[s->rtt_samples % VV_RTT_KEEP].us = us;
+        s->rtt_avg_us = s->rtt_samples ? (uint32_t)(((uint64_t)s->rtt_avg_us * 7 + us) / 8) : us;
+        s->rtt_us = us;
+        s->rtt_samples++;
+    }
+    pthread_mutex_unlock(&c->out_lock);
+}
+
+// Called by the network thread when the server shows that it knows Fence.
+static void fence_supported(vv_client *c)
+{
+    if (!c->opt.flow_control)
+        return; // we did not offer it
+    pthread_mutex_lock(&c->out_lock);
+    int first = !c->peer_fence;
+    c->peer_fence = 1;
+    c->stats.fence = 1;
+    pthread_mutex_unlock(&c->out_lock);
+    if (first)
+        probe(c);
 }
 
 static void input_size(vv_client *c, int *w, int *h)
@@ -204,6 +294,7 @@ void vv_client_pointer(vv_client *c, int x, int y, int buttons)
     put16(m + 2, (unsigned)x);
     put16(m + 4, (unsigned)y);
     vv_send(c, m, sizeof(m), NULL, 0, 1);
+    probe(c);
 }
 
 void vv_client_key(vv_client *c, uint32_t keysym, int down)
@@ -213,6 +304,7 @@ void vv_client_key(vv_client *c, uint32_t keysym, int down)
     uint8_t m[8] = {4, down ? 1 : 0};
     put32(m + 4, keysym);
     vv_send(c, m, sizeof(m), NULL, 0, 1);
+    probe(c);
 }
 
 void vv_client_cut_text(vv_client *c, const char *latin1, size_t len)
@@ -224,6 +316,7 @@ void vv_client_cut_text(vv_client *c, const char *latin1, size_t len)
     uint8_t m[8] = {6};
     put32(m + 4, (uint32_t)len);
     vv_send(c, m, sizeof(m), latin1, len, 1);
+    probe(c);
 }
 
 // ---- handshake ----
@@ -495,6 +588,7 @@ static int framebuffer_update(vv_client *c)
     // Ask for the next one now: the server can prepare it while this one arrives and is decoded.
     if (!c->continuous && !c->lockstep)
         request_update(c, 1, 0);
+    probe(c);
 
     for (unsigned i = 0; i < count; i++) {
         if (!(p = vv_get(c, 12)))
@@ -545,6 +639,7 @@ static int framebuffer_update(vv_client *c)
     waited = c->wait_us - waited;
     pthread_mutex_lock(&c->out_lock);
     c->stats.frames++;
+    vv_rate_now(c)->frames++;
     c->stats.wait_us += waited;
     c->stats.busy_us += total > waited ? total - waited : 0;
     pthread_mutex_unlock(&c->out_lock);
@@ -571,14 +666,18 @@ static int server_fence(vv_client *c)
     uint8_t m[9 + FENCE_MAX_PAYLOAD] = {MSG_FENCE};
     if (vv_read(c, m + 9, len))
         return -1;
-    if (!(flags & FENCE_REQUEST)) // a reply, but we never ask
+    if (!(flags & FENCE_REQUEST)) { // an answer to one of ours
+        probe_answer(c, m + 9, len);
+        fence_supported(c);
         return 0;
+    }
     put32(m + 4, flags & FENCE_SUPPORTED);
     m[8] = (uint8_t)len;
     vv_send(c, m, 9 + len, NULL, 0, 0);
     pthread_mutex_lock(&c->out_lock);
     c->stats.fences++;
     pthread_mutex_unlock(&c->out_lock);
+    fence_supported(c); // after the answer, which the server may be waiting for
     return 0;
 }
 
@@ -627,6 +726,7 @@ int vv_client_run(vv_client *c)
         case MSG_CONTINUOUS: // the server supports them (we never turn them off)
             if (!c->continuous)
                 enable_continuous(c);
+            fence_supported(c); // a server only announces them if it has fences too
             break;
         case MSG_FENCE:
             server_fence(c);

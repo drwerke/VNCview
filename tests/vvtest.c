@@ -16,6 +16,7 @@ static vv_client *client;
 static uint32_t *shadow;
 static int shadow_w, shadow_h;
 static int frames, input, stop_after = -1;
+static float max_fps, max_kbps;
 static pthread_t helper;
 static int helper_started;
 static struct timespec stopped_at;
@@ -65,6 +66,10 @@ static void on_frame(void *ctx)
 {
     (void)ctx;
     frames++;
+    vv_stats now;
+    vv_client_get_stats(client, &now);
+    max_fps = now.fps > max_fps ? now.fps : max_fps;
+    max_kbps = now.kbps > max_kbps ? now.kbps : max_kbps;
     if (input && frames == 1) {
         pthread_create(&helper, NULL, send_input, NULL);
         helper_started = 1;
@@ -180,6 +185,9 @@ int main(int argc, char **argv)
     vv_stats stats;
     vv_client_get_stats(client, &stats);
     printf("continuous %d\nfences %u\n", stats.continuous, (unsigned)stats.fences);
+    printf("max_rate %d %d\n", (int)max_fps, (int)max_kbps);
+    printf("rtt %u %u %u %u %d\n", (unsigned)stats.rtt_samples, (unsigned)stats.rtt_us, (unsigned)stats.rtt_min_us,
+           (unsigned)stats.rtt_avg_us, stats.fence);
     printf("frames %d\nbytes %llu\n", frames, (unsigned long long)vv_client_bytes_in(client));
     int w, h;
     const uint32_t *fb = vv_client_fb(client, &w, &h);

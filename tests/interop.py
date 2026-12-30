@@ -60,6 +60,8 @@ def continuous(args, screen, dump, encodings):
     assert out["end"].startswith("10 "), out["end"]
     assert out["continuous"] == "1" and int(out["fences"]) >= 5, stdout
     assert int(out["frames"]) >= 8, stdout
+    samples, last, _, _, supported = map(int, out["rtt"].split())
+    assert supported == 1 and samples >= 2 and 0 < last < 500000, out["rtt"]  # ivncd answered our fences
     with open(dump, "rb") as f:
         data = f.read()
     assert differing(data[8:], frames[19 % len(frames)]) == 0, "the last screen did not arrive"
@@ -126,7 +128,7 @@ def main():
                 try:
                     out = continuous(args, screen, dump, encodings)
                     print(f"ok   interop continuous {name}: {out['frames']} frames, {out['fences']} fences, "
-                          "pixels exact")
+                          f"pixels exact, round trip {int(out['rtt'].split()[1]) / 1000:.1f} ms")
                 except (AssertionError, KeyError) as e:
                     failed += 1
                     print(f"FAIL interop continuous {name}: {e!r}")

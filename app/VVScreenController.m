@@ -22,7 +22,10 @@
     UILabel *_status;
     UIBarButtonItem *_trackpadItem;
     UIAlertView *_passwordAlert;
-    UIAlertView *_infoAlert;
+    UIView *_info;              // connection details over the picture, nil when closed
+    UILabel *_infoLabel;
+    UIButton *_infoHelp;        // direct touch mode only: its toolbar has no help button
+    NSTimer *_infoTimer;
     UIButton *_handle;          // brings the hidden toolbar back in direct touch mode
     NSInteger _heldButtons;     // Home / lock toolbar buttons under a finger
     NSString *_password;
@@ -238,7 +241,8 @@
     [_keyboard resignFirstResponder];
     [self cancelDrag];
     if (![self isMovingFromParentViewController]) return;   // help is being shown
-    [self dropAlerts];
+    [self hideInfo];
+    [self dropPasswordAlert];
     [self stopAutohide];
     [_session stop];
     [UIApplication sharedApplication].idleTimerDisabled = NO;
@@ -265,6 +269,7 @@
 
 - (void)connect
 {
+    [self hideInfo];
     [_session stop];
     _session = [[VVSession alloc] initWithHost:_server.host port:_server.port
                                       password:_password options:[_server options]];
@@ -285,6 +290,7 @@
 {
     if (!_session) return;
     _suspended = YES;
+    [self hideInfo];
     [_keyboard resignFirstResponder];
     [self cancelDrag];
     _heldButtons = 0;
@@ -338,7 +344,8 @@
     [self cancelDrag];
     [self stopAutohide];
     _handle.hidden = YES;
-    [self dropAlerts];
+    [self hideInfo];
+    [self dropPasswordAlert];
     if (self.presentedViewController) [self dismissViewControllerAnimated:NO completion:nil];
 
     if (error == VV_ERR_NEED_PASSWORD || error == VV_ERR_AUTH_FAILED) {
@@ -366,14 +373,6 @@
 }
 
 // UIAlertView keeps an unretained delegate: never leave one behind.
-- (void)dropAlerts
-{
-    [self dropPasswordAlert];
-    _infoAlert.delegate = nil;
-    [_infoAlert dismissWithClickedButtonIndex:_infoAlert.cancelButtonIndex animated:NO];
-    _infoAlert = nil;
-}
-
 - (void)dropPasswordAlert
 {
     _passwordAlert.delegate = nil;
@@ -383,11 +382,6 @@
 
 - (void)alertView:(UIAlertView *)alert clickedButtonAtIndex:(NSInteger)index
 {
-    if (alert == _infoAlert) {
-        _infoAlert = nil;
-        if (index != alert.cancelButtonIndex) [self showHelp];
-        return;
-    }
     if (alert != _passwordAlert) return;
     _passwordAlert = nil;
     if (index == alert.cancelButtonIndex) {
@@ -574,29 +568,84 @@
     [_session sendCutText:s];
 }
 
+#pragma mark - connection information
+
+// The toolbar button opens and closes it; a tap on it closes it.
 - (void)showInfo
 {
-    CGSize size = _session.framebufferSize;
-    double bytes = (double)[_session bytesReceived];
-    NSString *received = bytes < 1024 * 1024 ? [NSString stringWithFormat:@"%.0f KB", bytes / 1024]
-                                             : [NSString stringWithFormat:@"%.1f MB", bytes / (1024 * 1024)];
-    NSString *title = _session.desktopName ?: [_server displayName];
-    NSString *text =
-        [NSString stringWithFormat:L(@"info.text"), [_server address], (int)size.width, (int)size.height, received];
-    if (!_direct) {
-        VVAlert(title, text);
+    if (_info) {
+        [self hideInfo];
         return;
     }
-    // The direct toolbar has no help button: offer it here.
-    [self cancelDrag];
+    _info = [[UIView alloc] initWithFrame:CGRectZero];
+    _info.backgroundColor = [UIColor colorWithWhite:0 alpha:0.65];
+    _info.layer.cornerRadius = 8;
+    [_info addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(hideInfo)]];
+    _infoLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _infoLabel.backgroundColor = [UIColor clearColor];
+    _infoLabel.textColor = [UIColor whiteColor];
+    _infoLabel.font = [UIFont fontWithName:@"Courier-Bold" size:12];
+    _infoLabel.numberOfLines = 0;
+    [_info addSubview:_infoLabel];
+    if (_direct) {
+        _infoHelp = [UIButton buttonWithType:UIButtonTypeRoundedRect];
+        [_infoHelp setTitle:L(@"help") forState:UIControlStateNormal];
+        [_infoHelp addTarget:self action:@selector(showHelp) forControlEvents:UIControlEventTouchUpInside];
+        [_info addSubview:_infoHelp];
+    }
+    [self.view addSubview:_info];
+    [self refreshInfo];
+    _infoTimer = [NSTimer timerWithTimeInterval:1 target:self selector:@selector(refreshInfo) userInfo:nil repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:_infoTimer forMode:NSRunLoopCommonModes];
     [self restartAutohide];
-    _infoAlert = [[UIAlertView alloc] initWithTitle:title message:text delegate:self
-                                  cancelButtonTitle:L(@"ok") otherButtonTitles:L(@"help"), nil];
-    [_infoAlert show];
+}
+
+// The timer retains the controller: every way out goes through here.
+- (void)hideInfo
+{
+    [_infoTimer invalidate];
+    _infoTimer = nil;
+    [_info removeFromSuperview];
+    _info = nil;
+    _infoLabel = nil;
+    _infoHelp = nil;
+}
+
+- (void)refreshInfo
+{
+    vv_stats stats;
+    if (![_session getStats:&stats]) return;
+    CGSize size = _session.framebufferSize;
+    double bytes = (double)stats.bytes_in;
+    NSString *received = bytes < 1024 * 1024 ? [NSString stringWithFormat:@"%.0f KB", bytes / 1024]
+                                             : [NSString stringWithFormat:@"%.1f MB", bytes / (1024 * 1024)];
+    NSString *mode = L(stats.continuous ? @"info.continuous" : @"info.pipelined");
+    NSString *rtt = stats.rtt_samples
+        ? [NSString stringWithFormat:L(@"info.rtt"), stats.rtt_us / 1000.0, stats.rtt_min_us / 1000.0,
+                                     stats.rtt_avg_us / 1000.0]
+        : L(@"info.noRtt");
+    _infoLabel.text = [NSString stringWithFormat:L(@"info.text"), _session.desktopName ?: [_server displayName],
+                       [_server address], (int)size.width, (int)size.height, mode, (double)stats.fps,
+                       (double)stats.kbps, rtt, received];
+
+    CGFloat max = self.view.bounds.size.width - 32;
+    CGSize text = [_infoLabel sizeThatFits:CGSizeMake(max, CGFLOAT_MAX)];
+    text = CGSizeMake(ceil(MIN(text.width, max)), ceil(text.height));
+    // Never narrower than before, so that changing numbers do not make the box jitter.
+    text.width = MAX(text.width, _infoLabel.frame.size.width);
+    text.width = MIN(text.width, max);
+    _infoLabel.frame = CGRectMake(8, 8, text.width, text.height);
+    CGFloat height = text.height + 16;
+    if (_infoHelp) {
+        _infoHelp.frame = CGRectMake(8, height, text.width, 32);
+        height += 40;
+    }
+    _info.frame = CGRectMake(8, 8, text.width + 16, height);
 }
 
 - (void)showHelp
 {
+    [self hideInfo];
     [_keyboard resignFirstResponder];
     [self cancelDrag];
     VVNavigationController *nav =

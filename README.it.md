@@ -86,6 +86,8 @@ sono fatti per funzionare insieme:
   "Modalità tocco": Automatico / Computer / iOS). Un dito funziona come sul dispositivo; due dita zoomano e spostano la vista.
 - La barra ha **Home** (tasto destro di iVNC: tenuto quanto il dito, al massimo 5 s, quindi funzionano Siri e il doppio
   clic per il multitasking) e **Standby** (tasto centrale).
+- Il pulsante Informazioni apre un riquadro con fotogrammi/s, KB/s e round trip di rete (misurato con i Fence RFB),
+  aggiornato ogni secondo: serve a vedere con cosa lavora l'impostazione `Network` "auto" di iVNC.
 - Codifiche: quelle software di iVNC (Tight con JPEG, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw). L'H.264 di iVNC va solo
   ai visori che lo chiedono; VNCview non lo chiede, quindi riceve Tight o ZRLE.
 - Provato: interoperabilità con pixel identici con iVNC compilato per PC in `make test`; un iPhone 3GS visto da un iPad 4.

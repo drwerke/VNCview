@@ -30,6 +30,10 @@
 #define VV_MAX_CUT (1u << 20)       // clipboard bytes delivered / sent
 #define VV_MAX_CUT_SKIP (16u << 20) // longer than this is not a clipboard, it is garbage
 #define VV_MAX_OUT (4u << 20)       // pending output
+#define VV_SLOT_US 100000           // statistics: frames and bytes are counted in 100 ms slots
+#define VV_RATE_SLOTS 16            // more than the 10 of one second
+#define VV_PROBES 8                 // our fences not answered yet that are remembered
+#define VV_RTT_KEEP 16              // more than the samples of 10 s
 
 // Bytes [r, w) of p are unread.
 typedef struct vv_buf {
@@ -49,6 +53,12 @@ typedef struct vv_zstream {
     z_stream z;
     int ready;
 } vv_zstream;
+
+typedef struct vv_rate {
+    uint64_t slot; // time / VV_SLOT_US
+    uint64_t bytes;
+    uint32_t frames;
+} vv_rate;
 
 struct vv_client {
     vv_callbacks cb;
@@ -74,7 +84,13 @@ struct vv_client {
     int ready;      // handshake done: input messages may be sent
     int in_w, in_h; // copy of width/height for the sender threads
     uint64_t bytes_in;
-    vv_stats stats; // bytes_in unused here
+    vv_stats stats; // bytes_in, rates and rtt_min_us are filled in by vv_client_get_stats
+    vv_rate rate[VV_RATE_SLOTS];
+    int peer_fence;      // the server speaks Fence
+    uint32_t probe_seq;  // number of the next fence of ours
+    uint64_t probe_at;   // when the last one left (0: none yet)
+    struct { uint32_t seq; uint64_t at; } probe[VV_PROBES]; // at == 0: free
+    struct { uint64_t at; uint32_t us; } rtt[VV_RTT_KEEP];
 
     // Network thread only.
     int continuous;   // ContinuousUpdates enabled
@@ -111,6 +127,19 @@ static inline uint32_t vv_pixel(const uint8_t *p)
 
 // ---- vv_net.c ----
 uint64_t vv_now_us(void); // for measuring intervals
+
+// The slot of the current time, for adding to its counters. out_lock held.
+static inline vv_rate *vv_rate_now(vv_client *c)
+{
+    uint64_t slot = vv_now_us() / VV_SLOT_US;
+    vv_rate *r = &c->rate[slot % VV_RATE_SLOTS];
+    if (r->slot != slot) {
+        r->slot = slot;
+        r->bytes = 0;
+        r->frames = 0;
+    }
+    return r;
+}
 int vv_fail(vv_client *c, vv_err code, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 int vv_stopped(vv_client *c);
 // Makes at least n (<= VV_BUF_SIZE) contiguous bytes available at c->in.p + c->in.r.

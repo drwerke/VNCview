@@ -2,6 +2,7 @@
 # Copyright (C) 2026 VNCview contributors
 """A scripted RFB server that keeps a model of what the client's framebuffer must contain."""
 import random
+import select
 import socket
 import struct
 import threading
@@ -360,6 +361,8 @@ class Peer:
         self.chunked = chunked
         self.rnd = random.Random(7)
         self.messages = []  # (type, fields) received from the client
+        self.probes = []    # arrival times of the client's own fences
+        self.delay = 0      # seconds before one of them is answered
         self.sock.settimeout(20)
 
     def send(self, data):
@@ -384,6 +387,17 @@ class Peer:
         return out
 
     def message(self):
+        """The next message; the client's round trip fences are answered on the way and not returned."""
+        while True:
+            got = self.read_one()
+            if got:
+                return got
+
+    def readable(self, timeout):
+        return bool(select.select([self.sock], [], [], timeout)[0])
+
+    def read_one(self):
+        """Reads one message; None if it was a fence of the client, which is answered here."""
         t = self.recv(1)[0]
         if t == 0:
             fields = self.recv(19)[3:]
@@ -404,6 +418,16 @@ class Peer:
         elif t == 248:  # Fence
             flags, n = struct.unpack(">3xIB", self.recv(8))
             fields = (flags, self.recv(n))
+            if flags & FENCE_REQUEST:
+                # Request alone, "VVrt" and a number.
+                assert flags == FENCE_REQUEST and n == 8 and fields[1][:4] == b"VVrt", (flags, fields)
+                self.probes.append(time.monotonic())
+                time.sleep(self.delay)
+                try:
+                    self.sock.sendall(fence(0, fields[1]))
+                except OSError:
+                    pass  # the script is done with the connection
+                return None
         else:
             raise AssertionError(f"unknown client message {t}")
         self.messages.append((t, fields))
@@ -471,6 +495,15 @@ class Server:
                 with sock:
                     self.peer = Peer(sock, chunked)
                     script(self.peer)
+                    # Close only after the client: with its bytes unread a close would reset the
+                    # connection and it could lose the last messages of the script.
+                    try:
+                        sock.shutdown(socket.SHUT_WR)
+                        sock.settimeout(5)
+                        while sock.recv(4096):
+                            pass
+                    except OSError:
+                        pass
             except BaseException as e:  # reported by the test
                 self.error = e
             finally:

@@ -86,6 +86,8 @@ are made to work together:
   "Touch mode": Automatic / Desktop / iOS device). One finger works as on the device; two fingers zoom and move the view.
 - The toolbar has **Home** (iVNC's right button: held as long as your finger, 5 s at most, so Siri and the double click
   for the multitasking bar work) and **Lock** (middle button).
+- The Info button opens a panel with frames/s, KB/s and the network round trip (measured with RFB Fence), updated
+  every second: useful to see what iVNC's `Network` "auto" is working with.
 - Encodings: iVNC's software encoders (Tight with JPEG, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw). iVNC's H.264 is
   offered only to viewers that ask for it; VNCview does not, so it gets Tight or ZRLE.
 - Tested: pixel-exact interop with a host build of iVNC in `make test`; an iPhone 3GS viewed from an iPad 4.

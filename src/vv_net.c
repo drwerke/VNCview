@@ -141,6 +141,7 @@ static ssize_t receive(vv_client *c, void *dst, size_t max)
         if (n > 0) {
             pthread_mutex_lock(&c->out_lock);
             c->bytes_in += (uint64_t)n;
+            vv_rate_now(c)->bytes += (uint64_t)n;
             pthread_mutex_unlock(&c->out_lock);
             return n;
         }

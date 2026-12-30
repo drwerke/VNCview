@@ -33,7 +33,8 @@
 - (void)pointerAt:(CGPoint)p buttons:(int)buttons;
 - (void)key:(uint32_t)keysym down:(BOOL)down;
 - (void)sendCutText:(NSString *)text;
-- (uint64_t)bytesReceived;
+// NO once the client is gone.
+- (BOOL)getStats:(vv_stats *)stats;
 
 // Calls block with the framebuffer locked. Does nothing before ServerInit or after the client is gone.
 - (void)readFramebuffer:(void (^)(const uint32_t *pixels, int width, int height))block;

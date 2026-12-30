@@ -58,7 +58,11 @@
 "tb.lock" = "Tasto di blocco";
 "tb.show" = "Mostra la barra";
 "clipboard.empty" = "Gli appunti non contengono testo.";
-"info.text" = "%1$@\n%2$d × %3$d\nRicevuti: %4$@";
+"info.text" = "%1$@\n%2$@\n%3$d × %4$d, %5$@\n%6$.0f fotogrammi/s, %7$.0f KB/s\nRound trip: %8$@\nRicevuti: %9$@";
+"info.continuous" = "continui";
+"info.pipelined" = "richiesti";
+"info.rtt" = "%1$.0f ms (min %2$.0f, media %3$.0f)";
+"info.noRtt" = "n/d";
 "help.sectionOptions" = "Opzioni";
 "help.sectionGestures" = "Gesti";
 "help.sectionKeyboard" = "Tastiera e appunti";

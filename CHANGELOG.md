@@ -2,6 +2,14 @@
      Copyright (C) 2026 VNCview contributors -->
 # Changelog
 
+## Unreleased
+
+- Connection information is now a panel over the picture, refreshed every second (Info button to open and close, or tap
+  it): desktop name, size, continuous or pipelined updates, frames/s, KB/s, network round trip (last, lowest of 10 s,
+  average) and bytes received.
+- Round trip measured with the client's own Fence requests (Request flag only), at most one per second and only along
+  with an update or an input message, so an idle screen stays quiet. Shown as "n/a" without Fence support.
+
 ## 0.3.0 - 2026-12-30
 
 - Fence and ContinuousUpdates offered by default (`flow_control` = 1): with iVNC 0.1.3 (`Network` auto) updates no

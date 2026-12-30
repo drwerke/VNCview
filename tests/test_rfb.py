@@ -245,6 +245,64 @@ def test_pipeline():
     compare(result, screen)
 
 
+def test_round_trip():
+    """Our own fences: rate limited, only with updates or input, and the measured time includes a delay."""
+    screen = Screen(200, 150, seed=21)
+
+    def stream(peer, seconds, every=0.1):
+        """Updates every 100 ms for a while, answering whatever the client sends."""
+        end = time.monotonic() + seconds
+        due = 0
+        while time.monotonic() < end:
+            if time.monotonic() >= due:
+                peer.send(update([screen.raw(0, 0, 50, 50)]))
+                due = time.monotonic() + every
+            if peer.readable(max(0, due - time.monotonic())):
+                peer.read_one()
+
+    def script(peer):
+        peer.delay = 0.05
+        peer.send(update([screen.raw(0, 0, 200, 150)]) + END_OF_CONTINUOUS)
+        # An answer we did not ask for, and one of another kind: both ignored.
+        peer.send(fence(0, b"VVrt\xff\xff\xff\xff") + fence(0, b"reply"))
+        stream(peer, 3.3)
+        probes = len(peer.probes)
+        assert 3 <= probes <= 5, probes
+        assert all(b - a > 0.9 for a, b in zip(peer.probes, peer.probes[1:])), peer.probes
+        # An idle screen: nothing leaves the client.
+        time.sleep(0.2)
+        while peer.readable(0):
+            peer.read_one()
+        probes = len(peer.probes)
+        end = time.monotonic() + 1.8
+        while time.monotonic() < end:
+            if peer.readable(0.1):
+                got = peer.read_one()
+                assert got and got[0] != 248, got
+        assert len(peer.probes) == probes, "a fence on an idle screen"
+
+    result, server = session(script)
+    assert result["code"] == CLOSED, result["end"]
+    samples, last, low, avg, supported = map(int, result["rtt"][0].split())
+    assert supported == 1 and samples >= 3, result["rtt"]
+    for us in (last, low, avg):
+        assert 40000 <= us <= 200000, result["rtt"]
+    fps, kbps = map(int, result["max_rate"][0].split())
+    assert 7 <= fps <= 12 and kbps > 50, result["max_rate"]
+    print(f"  {samples} samples, last {last / 1000:.1f} min {low / 1000:.1f} avg {avg / 1000:.1f} ms, "
+          f"{fps} frames/s, {kbps} KiB/s")
+
+    # No Fence from the server, or not offered by us: no fences and no estimate.
+    for args, hello in (((), b""), (("--no-flow",), fence(FENCE_REQUEST))):
+        def quiet(peer):
+            peer.send(hello + update([screen.raw(0, 0, 200, 150)]))
+            stream(peer, 1.3)
+            assert not peer.probes, peer.probes
+
+        result, _ = session(quiet, *args)
+        assert result["code"] == CLOSED and result["rtt"] == ["0 0 0 0 0"], (result["end"], result["rtt"])
+
+
 def test_continuous():
     for chunked in (False, True):
         screen = Screen(200, 150, seed=11 + chunked)
@@ -415,6 +473,8 @@ def test_malformed():
     # fences
     bad(fence(FENCE_REQUEST, bytes(65)))
     bad(fence(FENCE_REQUEST, b"ab", length=60), CLOSED)
+    bad(fence(0, bytes(65)))  # the same in an answer
+    bad(END_OF_CONTINUOUS + fence(0, b"VVrt", length=8), CLOSED)
     bad(b"\xf8\0\0", CLOSED)
     # truncated messages
     bad(b"\x00\x00\x00", CLOSED)
@@ -433,7 +493,7 @@ def test_fuzz():
               update([s.zrle_rect(0, 0, 200, 150)]),
               update([s.ext_desktop_size(120, 100), s.hextile(0, 0, 100, 60), s.last_rect()])]
     frames[1:1] = [fence(FENCE_REQUEST | 3, b"ping"), END_OF_CONTINUOUS]
-    frames += [fence(FENCE_REQUEST, bytes(64)), fence(0)]
+    frames += [fence(FENCE_REQUEST, bytes(64)), fence(0), fence(0, b"VVrt" + bytes(4))]
     good = b"".join(frames)
     rnd = random.Random(12345)
     count = int(os.environ.get("VV_FUZZ", "250"))
