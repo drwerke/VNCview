@@ -14,9 +14,11 @@ for a in armv7 armv7s; do
     U=$("$B"nm -arch $a -u "$BIN") || R=1
     if echo "$U" | grep -E '(^| )_(clock_gettime|clock_gettime_nsec_np|getentropy|memset_pattern[0-9]+|__memmove_chk_darwin|openat|fdopendir|utimensat|timingsafe_bcmp|os_unfair_lock_lock|_?os_log.*|CCRandomGenerateBytes|SecTrustCopyKey|dispatch_block_create|OBJC_CLASS_\$_(NSURLSession.*|NSURLComponents|UIAlertController|UIUserNotificationSettings|UIVisualEffectView|UIBlurEffect))$'; then R=1
     else echo "none of the list"; fi
+    echo "== $a: VideoToolbox is loaded at run time only"
+    if echo "$U" | grep -E '_(VTDecompression|VTCompression|VTSession|FigVideo)'; then R=1; else echo "not imported"; fi
 done
 echo "== resources"
-for f in Info.plist LICENSE Icon.png Icon@2x.png Icon-72.png Icon-72@2x.png Icon-Small.png Icon-Small@2x.png Icon-Small-50.png \
+for f in Info.plist LICENSE THIRD_PARTY.md COPYING.LGPLv2.1 Icon.png Icon@2x.png Icon-72.png Icon-72@2x.png Icon-Small.png Icon-Small@2x.png Icon-Small-50.png \
          Icon-Small-50@2x.png Default.png Default@2x.png Default-568h@2x.png Default-Portrait~ipad.png Default-Portrait@2x~ipad.png \
          Default-Landscape~ipad.png Default-Landscape@2x~ipad.png en.lproj/Localizable.strings it.lproj/Localizable.strings; do
     [ -s "$APP/$f" ] || { echo "missing $f"; R=1; }

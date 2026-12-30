@@ -5,6 +5,7 @@
 // Prints what happened as "key value" lines and dumps the final framebuffer.
 
 #include "vv_internal.h"
+#include "vv_h264.h"
 
 #include <signal.h>
 #include <stdio.h>
@@ -103,6 +104,44 @@ static int fake_jpeg(void *ctx, const uint8_t *data, size_t len, uint32_t *dst, 
     return 0;
 }
 
+// A fake "hardware" decoder for the chain: --h264-hw MODE.
+static const char *hw_mode;
+static int hw_calls;
+
+static void *fake_create(void *ctx, int w, int h)
+{
+    (void)ctx, (void)w, (void)h;
+    return strcmp(hw_mode, "nocreate") ? malloc(1) : NULL;
+}
+
+static int fake_decode(void *dec, const uint8_t *data, size_t len)
+{
+    (void)dec, (void)data, (void)len;
+    hw_calls++;
+    if (!strcmp(hw_mode, "unavailable"))
+        return VV_H264_UNAVAILABLE;
+    return hw_calls > 3 ? VV_H264_ERROR : VV_H264_PICTURE;
+}
+
+static int fake_draw(void *dec, uint32_t *dst, int stride, int w, int h)
+{
+    (void)dec;
+    for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++)
+            dst[j * stride + i] = 0x00ff00;
+    return 0;
+}
+
+static int fake_hardware(void *dec)
+{
+    (void)dec;
+    return 1;
+}
+
+static void fake_destroy(void *dec) { free(dec); }
+
+static const vv_h264_decoder fake_decoder = {fake_create, fake_decode, fake_draw, fake_hardware, fake_destroy};
+
 static void *stopper(void *arg)
 {
     (void)arg;
@@ -116,15 +155,19 @@ int main(int argc, char **argv)
 {
     signal(SIGPIPE, SIG_IGN);
     setvbuf(stdout, NULL, _IOLBF, 0);
+    if (argc == 2 && !strcmp(argv[1], "--h264-available"))
+        return vv_h264_software() ? 0 : 1;
     if (argc < 3)
         return 2;
+    static vv_h264_chain chain;
+    int h264 = 0, h264_max = 1 << 30;
     const char *password = NULL, *dump = NULL;
     static int32_t encodings[16];
     int n_encodings = 0;
     vv_options opt;
     vv_options_default(&opt);
     opt.flow_control = 1; // the tests exercise Fence/ContinuousUpdates; --no-flow gives the app default
-    vv_callbacks cb = {NULL, on_resize, on_update, on_frame, on_bell, on_cut, NULL};
+    vv_callbacks cb = {NULL, on_resize, on_update, on_frame, on_bell, on_cut, NULL, NULL, NULL};
 
     for (int i = 3; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
@@ -136,6 +179,12 @@ int main(int argc, char **argv)
             cb.decode_jpeg = fake_jpeg;
         else if (!strcmp(a, "-q"))
             opt.jpeg_quality = atoi(v), i++;
+        else if (!strcmp(a, "--h264"))
+            h264 = 1;
+        else if (!strcmp(a, "--h264-max"))
+            h264_max = atoi(v), i++;
+        else if (!strcmp(a, "--h264-hw"))
+            hw_mode = v, i++;
         else if (!strcmp(a, "--input"))
             input = 1;
         else if (!strcmp(a, "--view-only"))
@@ -152,6 +201,14 @@ int main(int argc, char **argv)
                 encodings[n_encodings++] = atoi(t);
         } else
             return 2;
+    }
+
+    if (h264) {
+        chain.fallback = vv_h264_software();
+        chain.preferred = hw_mode ? &fake_decoder : NULL;
+        cb.h264 = &vv_h264_chain_decoder;
+        cb.h264_ctx = &chain;
+        opt.h264_max_pixels = h264_max;
     }
 
     client = vv_client_new(&cb, &opt);
@@ -184,6 +241,7 @@ int main(int argc, char **argv)
 
     vv_stats stats;
     vv_client_get_stats(client, &stats);
+    printf("h264 %d %u %.2f\nh264_hw %d\n", stats.h264, (unsigned)stats.h264_frames, (double)stats.h264_ms, hw_calls);
     printf("continuous %d\nfences %u\n", stats.continuous, (unsigned)stats.fences);
     printf("max_rate %d %d\n", (int)max_fps, (int)max_kbps);
     printf("rtt %u %u %u %u %d\n", (unsigned)stats.rtt_samples, (unsigned)stats.rtt_us, (unsigned)stats.rtt_min_us,

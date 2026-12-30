@@ -19,6 +19,8 @@ enum { FieldName, FieldHost, FieldPort, FieldPassword, FieldCount };
     UISegmentedControl *_quality;
     UISegmentedControl *_touch;
     UITableViewCell *_touchCell;
+    UISegmentedControl *_h264;
+    UITableViewCell *_h264Cell;
 }
 
 - (id)initWithServer:(VVServer *)server
@@ -90,6 +92,8 @@ enum { FieldName, FieldHost, FieldPort, FieldPassword, FieldCount };
     UITableViewCell *q = [self cellWithSegments:_quality];
     _touch = [[UISegmentedControl alloc] initWithItems:@[ L(@"touch.auto"), L(@"touch.desktop"), L(@"touch.direct") ]];
     _touchCell = [self cellWithSegments:_touch];
+    _h264 = [[UISegmentedControl alloc] initWithItems:@[ L(@"h264.auto"), L(@"h264.off") ]];
+    _h264Cell = [self cellWithSegments:_h264];
     _optionCells = @[ [self cellWithSwitch:_viewOnly label:L(@"edit.viewOnly")],
                       [self cellWithSwitch:_fit label:L(@"edit.fit")], q ];
 
@@ -102,6 +106,7 @@ enum { FieldName, FieldHost, FieldPort, FieldPassword, FieldCount };
     _fit.on = s.scaleToFit;
     _quality.selectedSegmentIndex = s.quality;
     _touch.selectedSegmentIndex = s.touchMode;
+    _h264.selectedSegmentIndex = s.h264;
 
     self.navigationItem.rightBarButtonItem =
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(save)];
@@ -124,6 +129,7 @@ enum { FieldName, FieldHost, FieldPort, FieldPassword, FieldCount };
     s.scaleToFit = _fit.on;
     s.quality = _quality.selectedSegmentIndex;
     s.touchMode = _touch.selectedSegmentIndex;
+    s.h264 = _h264.selectedSegmentIndex;
     if (!VVKeychainSetPassword(s.identifier, _fields[FieldPassword].text))
         VVAlert(L(@"keychain.failed"), nil);
     if (self.onSave) self.onSave(s);
@@ -141,26 +147,33 @@ enum { FieldName, FieldHost, FieldPort, FieldPassword, FieldCount };
     return NO;
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 3; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 4; }
 
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s
 {
-    return s == 0 ? [_fieldCells count] : s == 1 ? 1 : [_optionCells count];
+    return s == 0 ? [_fieldCells count] : s == 2 ? [_optionCells count] : 1;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip
 {
-    return ip.section == 0 ? _fieldCells[ip.row] : ip.section == 1 ? _touchCell : _optionCells[ip.row];
+    switch (ip.section) {
+        case 0:  return _fieldCells[ip.row];
+        case 1:  return _touchCell;
+        case 2:  return _optionCells[ip.row];
+        default: return _h264Cell;
+    }
 }
 
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s
 {
-    return L(s == 0 ? @"edit.sectionServer" : s == 1 ? @"edit.sectionTouch" : @"edit.sectionOptions");
+    return L(s == 0 ? @"edit.sectionServer" : s == 1 ? @"edit.sectionTouch"
+             : s == 2 ? @"edit.sectionOptions" : @"edit.sectionH264");
 }
 
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s
 {
-    return L(s == 0 ? @"security.warning" : s == 1 ? @"edit.touchFooter" : @"edit.qualityFooter");
+    return L(s == 0 ? @"security.warning" : s == 1 ? @"edit.touchFooter"
+             : s == 2 ? @"edit.qualityFooter" : @"edit.h264Footer");
 }
 
 @end

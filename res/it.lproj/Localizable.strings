@@ -18,6 +18,10 @@
 "edit.viewOnly" = "Sola visione";
 "edit.fit" = "Adatta allo schermo";
 "edit.qualityFooter" = "Qualità dell'immagine. Riducila sulle reti lente.";
+"edit.sectionH264" = "Video H.264";
+"edit.h264Footer" = "Usato con i server che lo offrono, come iVNC, quando questo dispositivo è abbastanza veloce per le dimensioni del loro schermo.";
+"h264.auto" = "Automatico";
+"h264.off" = "No";
 "edit.sectionTouch" = "Modalità tocco";
 "edit.touchFooter" = "Automatico usa il tocco diretto quando il server è un iPhone o un iPad (iVNC).";
 "touch.auto" = "Automatico";
@@ -58,7 +62,11 @@
 "tb.lock" = "Tasto di blocco";
 "tb.show" = "Mostra la barra";
 "clipboard.empty" = "Gli appunti non contengono testo.";
-"info.text" = "%1$@\n%2$@\n%3$d × %4$d, %5$@\n%6$.0f fotogrammi/s, %7$.0f KB/s\nRound trip: %8$@\nRicevuti: %9$@";
+"info.text" = "%1$@\n%2$@\n%3$d × %4$d, %5$@\n%6$.0f fotogrammi/s, %7$.0f KB/s\nRound trip: %8$@\nRicevuti: %9$@\nH.264: %10$@";
+"info.h264Hardware" = "hardware, %.1f ms/fotogramma";
+"info.h264Software" = "software, %.1f ms/fotogramma";
+"info.h264Offered" = "offerto, ancora nessun video";
+"info.h264Off" = "no";
 "info.continuous" = "continui";
 "info.pipelined" = "richiesti";
 "info.rtt" = "%1$.0f ms (min %2$.0f, media %3$.0f)";

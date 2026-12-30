@@ -16,7 +16,7 @@
 //
 // Framebuffer format
 //   uint32_t per pixel, value 0x00RRGGBB in host byte order (little endian on ARM and x86: bytes in
-//   memory B,G,R,0). On iOS: CGImage with kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst.
+//   memory B,G,R,0). The unused top byte is to be ignored: the hardware H.264 decoder leaves 0xff there. On iOS: CGImage with kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst.
 //   Stride is exactly width pixels. The client always sends SetPixelFormat for 32 bpp, depth 24,
 //   little endian, true colour, max 255, shifts R=16 G=8 B=0, so servers send that format.
 
@@ -43,6 +43,32 @@ enum {
     VV_BTN_WHEEL_RIGHT = 1 << 6
 };
 
+// ---- H.264 (encoding 50, "Open H.264") ----
+// The core reads the rectangles and keeps one decoder per rectangle; the decoding itself is given to it
+// (vv_h264.h has the software and hardware ones). All calls come from the network thread.
+#define VV_H264_PADDING 64 // readable zero bytes after the data passed to decode()
+
+// Results of decode().
+enum {
+    VV_H264_PICTURE = 0,     // a picture is ready for draw()
+    VV_H264_NO_PICTURE = 1,  // nothing to show yet (e.g. parameter sets only)
+    VV_H264_ERROR = -1,      // broken data or decoder failure: the core drops this decoder
+    VV_H264_UNAVAILABLE = -2 // this decoder cannot be used here (treated as an error by the core)
+};
+
+typedef struct vv_h264_decoder {
+    // A decoder for a w x h rectangle; NULL on failure. ctx is vv_callbacks.h264_ctx.
+    void *(*create)(void *ctx, int w, int h);
+    // One rectangle's Annex B data. Called without the framebuffer lock.
+    int (*decode)(void *dec, const uint8_t *data, size_t len);
+    // Writes the last picture's top left w x h as 0x00RRGGBB (stride in pixels). Called with the
+    // framebuffer lock held. Returns 0, or -1 without writing if it cannot (picture too small).
+    int (*draw)(void *dec, uint32_t *dst, int dst_stride, int w, int h);
+    // 1 if this decoder is the hardware one. May be NULL (software).
+    int (*hardware)(void *dec);
+    void (*destroy)(void *dec);
+} vv_h264_decoder;
+
 typedef struct vv_callbacks {
     void *ctx;
     // The framebuffer was (re)allocated to w x h (first ServerInit, or DesktopSize/ExtendedDesktopSize).
@@ -62,6 +88,9 @@ typedef struct vv_callbacks {
     // dst_stride pixels), exactly w x h. Return 0 on success, -1 on failure (connection is then closed).
     // If NULL the client does not advertise JPEG quality levels (Tight stays lossless).
     int (*decode_jpeg)(void *ctx, const uint8_t *data, size_t len, uint32_t *dst, int dst_stride, int w, int h);
+    // Optional H.264 decoder (see above) and its context. NULL: encoding 50 is never offered.
+    const vv_h264_decoder *h264;
+    void *h264_ctx;
 } vv_callbacks;
 
 typedef struct vv_options {
@@ -71,7 +100,9 @@ typedef struct vv_options {
     int compress_level; // 0..9 Tight/ZRLE compression pseudo-encoding. Default 6.
     int flow_control;   // 1: offer Fence (-312) and ContinuousUpdates (-313). Default 1 (with iVNC 0.1.3 "auto" it is
                         // faster than pipelining; with iVNC 0.1.2 slower on high-latency links). 0: pipelined requests.
-    // Preferred encoding order is fixed by the core: Tight, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw,
+    int h264_max_pixels; // offer H.264 (encoding 50) for screens up to this many pixels, if a decoder is set.
+                         // Default 0: never.
+    // Preferred encoding order is fixed by the core: H.264 if offered, then Tight, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw,
     // plus pseudo-encodings DesktopSize (-223), ExtendedDesktopSize (-308), LastRect (-224),
     // Fence (-312) and ContinuousUpdates (-313) if flow_control, and the quality/compress levels above.
 } vv_options;
@@ -153,7 +184,17 @@ typedef struct vv_stats {
     uint32_t rtt_us;      // last one
     uint32_t rtt_min_us;  // lowest of the last 10 s (the last one if none is that recent)
     uint32_t rtt_avg_us;  // smoothed (1/8 of every new sample)
+    int h264;             // VV_H264_OFF ... VV_H264_HARDWARE
+    uint32_t h264_frames; // H.264 pictures drawn
+    float h264_ms;        // decode and draw time of one, smoothed (1/8 of every new one)
 } vv_stats;
+
+enum {
+    VV_H264_OFF,      // not offered (option, no decoder, screen too large, or withdrawn after errors)
+    VV_H264_OFFERED,  // offered, no picture yet
+    VV_H264_SOFTWARE, // the last picture came from the software decoder
+    VV_H264_HARDWARE  // ... from the hardware decoder
+};
 // Thread safe.
 void vv_client_get_stats(const vv_client *c, vv_stats *s);
 

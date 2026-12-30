@@ -8,6 +8,7 @@
 
 #include "vv_des.h"
 #include "vv_rfb.h"
+#include "vv_yuv.h"
 
 static int failures;
 #define CHECK(x) \
@@ -17,6 +18,35 @@ static int failures;
             failures++; \
         } \
     } while (0)
+
+// Odd sizes, nothing written outside the rectangle.
+static void yuv(void)
+{
+    enum { W = 37, H = 5, STRIDE = 40 };
+    uint8_t y[H * W], u[3 * 19], v[3 * 19];
+    for (int i = 0; i < H * W; i++)
+        y[i] = (uint8_t)(i * 7);
+    for (int i = 0; i < 3 * 19; i++) {
+        u[i] = (uint8_t)(i * 5 + 3);
+        v[i] = (uint8_t)(255 - i * 3);
+    }
+    for (int full = 0; full < 2; full++) {
+        const vv_yuv_matrix *m = vv_yuv_matrix_for(full, 0);
+        uint32_t a[(H + 1) * STRIDE];
+        memset(a, 0xee, sizeof(a));
+        vv_i420_to_bgrx(y, W, u, 19, v, 19, a, STRIDE, W, H, m);
+        for (int j = 0; j <= H; j++)
+            for (int i = 0; i < STRIDE; i++)
+                CHECK((a[j * STRIDE + i] == 0xeeeeeeee) == (j == H || i >= W));
+    }
+    // black and white of the video range
+    const uint8_t black[4] = {16, 16, 16, 16}, white[4] = {235, 235, 235, 235}, grey = 128;
+    uint32_t out[4];
+    vv_i420_to_bgrx(black, 2, &grey, 1, &grey, 1, out, 2, 2, 2, vv_yuv_matrix_for(0, 0));
+    CHECK(out[0] == 0 && out[3] == 0);
+    vv_i420_to_bgrx(white, 2, &grey, 1, &grey, 1, out, 2, 2, 2, vv_yuv_matrix_for(0, 0));
+    CHECK(out[0] >= 0xfcfcfc && out[0] == out[3]);
+}
 
 static void des(const char *key, const char *plain, const char *cipher)
 {
@@ -62,6 +92,8 @@ int main(void)
     vv_options o;
     vv_options_default(&o);
     CHECK(o.shared == 1 && o.view_only == 0 && o.jpeg_quality == 6 && o.compress_level == 6);
+    CHECK(o.h264_max_pixels == 0);
+    yuv();
 
     printf("unit: %s\n", failures ? "FAILED" : "ok");
     return failures != 0;

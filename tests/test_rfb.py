@@ -11,6 +11,7 @@ import sys
 import time
 import zlib
 
+import test_h264 as h264_suite
 from fake_server import END_OF_CONTINUOUS, FENCE_REQUEST, Screen, Server, compact, fence, update
 
 BUILD = os.path.abspath(sys.argv[1])
@@ -524,6 +525,15 @@ def test_fuzz():
         codes[result["code"]] = codes.get(result["code"], 0) + 1
         assert result["code"] in (PROTOCOL, CLOSED, MEMORY), result["end"]
     print(f"  {count} mutated streams, error codes {codes}")
+
+
+def test_h264():
+    if subprocess.run([VVTEST, "--h264-available"]).returncode:
+        print("  SKIPPED: built without FFmpeg (no host libraries, see tools/build_ffmpeg.sh)")
+        return
+    tests = h264_suite.Tests(BUILD, session, compare, bad,
+                                             {"CLOSED": CLOSED, "PROTOCOL": PROTOCOL, "MEMORY": MEMORY})
+    tests.all()
 
 
 def main():

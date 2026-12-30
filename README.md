@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later
      Copyright (C) 2026 VNCview contributors -->
-# VNCview 0.3.0
+# VNCview 0.4.0
 
 <img src="res/artwork.png" width="128" alt="VNCview icon">
 
@@ -13,18 +13,44 @@ Italian version: [README.it.md](README.it.md).
 armv7 and armv7s devices running iOS 6, jailbroken with AppSync Unified: iPhone 3GS, 4, 4S, 5; iPad 2, 3, 4; iPad mini
 (1st generation). One package for iPhone and iPad. No arm64, no armv6.
 
-**0.3.0 is an early pre-release.** "Builds" and "passes the host tests" do not mean that a feature has been tried on a
+**0.4.0 is an early pre-release.** "Builds" and "passes the host tests" do not mean that a feature has been tried on a
 device: assume it has not unless the [changelog](CHANGELOG.md) says so.
 
 ## Features
 
 - RFB 3.3, 3.7 and 3.8 (Apple's 3.889 is treated as 3.8).
 - Encodings: Tight (with JPEG), ZRLE, Hextile, Zlib, RRE, CopyRect, Raw; desktop size changes.
+- H.264 video (Open H.264, encoding 50, as iVNC and TigerVNC send it): see below.
 - VNC password authentication (and servers with no authentication). Passwords are kept in the Keychain.
 - Remote pointer by touch, with a trackpad mode; zoom and pan.
 - On-screen keyboard with special keys (Esc, Tab, Ctrl, Alt, Cmd/Super, arrows, function keys...).
 - Clipboard text (Latin-1, as the protocol defines it).
 - iPhone and iPad layouts; English and Italian.
+
+## H.264
+
+**Not yet tried in the app on a device.** For servers that send motion as H.264, such as iVNC on a device with a
+hardware encoder: much less data than Tight while scrolling, which counts most on slow Wi-Fi or SSH tunnels.
+
+- Each server has an **H.264 video** setting: *Automatic* (default) or *Off*.
+- *Automatic* offers it only for remote screens this device is expected to keep up with: up to 1024x1024 pixels
+  (so a 768x1024 iPad) on iPad 3, 4, mini, iPhone 4S and 5; up to 640x960 on iPad 2; up to 320x480 on iPhone 3GS and 4.
+  These limits are estimates from measurements on an iPad 4 only. Larger screens get Tight or ZRLE as before.
+- **Hardware decoding only with the Cydia install**: the private VideoToolbox of iOS 6 is refused inside the app
+  sandbox, where the AppSync (.ipa) copy runs. There, and wherever it fails, FFmpeg decodes in software.
+- A broken stream never closes the connection: the screen is asked for again, and after repeated errors H.264 is
+  withdrawn and the server goes on with the other encodings.
+- The information panel shows which decoder is in use (hardware, software, off) and the milliseconds per frame.
+
+Measured on an iPad 4 (iOS 6.1.3) with command line tests of the same decoder code, per 768x1024 picture, decoding
+plus writing into the framebuffer, without network and drawing on screen:
+
+| content | hardware | software |
+|---|---|---|
+| scrolling page | 16 ms (about 2 ms of CPU) | 10 ms |
+| two thirds of the screen changing (6 Mbit/s) | 16 ms (about 2 ms of CPU) | 23 ms |
+
+At 320x480 software takes 2 to 5 ms. Only the iPad 4 was measured.
 
 ## Gestures
 
@@ -88,8 +114,8 @@ are made to work together:
   for the multitasking bar work) and **Lock** (middle button).
 - The Info button opens a panel with frames/s, KB/s and the network round trip (measured with RFB Fence), updated
   every second: useful to see what iVNC's `Network` "auto" is working with.
-- Encodings: iVNC's software encoders (Tight with JPEG, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw). iVNC's H.264 is
-  offered only to viewers that ask for it; VNCview does not, so it gets Tight or ZRLE.
+- Encodings: iVNC's H.264 while the screen moves (see [H.264](#h264); not yet tried against a device), and its
+  software encoders (Tight with JPEG, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw) otherwise.
 - Tested: pixel-exact interop with a host build of iVNC in `make test`; an iPhone 3GS viewed from an iPad 4.
 - Speed: VNCview offers Fence and ContinuousUpdates, so iVNC sends updates without waiting for a request each time.
   **Use iVNC 0.1.3 or later** (its `Network` setting "auto" sizes the flow window from the measured round trip): in a
@@ -110,17 +136,20 @@ are made to work together:
 
 ## Build (Linux x86_64)
 
-Needed: a Theos-style cross toolchain (`linux/iphone`) and the iPhoneOS 9.3 SDK. zlib comes from the SDK; there are no
-other libraries.
+Needed: a Theos-style cross toolchain (`linux/iphone`) and the iPhoneOS 9.3 SDK. zlib comes from the SDK; the only
+other library is FFmpeg's H.264 decoder (see [THIRD_PARTY.md](THIRD_PARTY.md)), built from the official release.
 
     tools/setup_toolchain.sh        # downloads about 100 MB and verifies it; into toolchain/
+    TC=toolchain tools/build_ffmpeg.sh   # FFmpeg for armv7, armv7s and this computer
     make TC=toolchain ipa           # build/VNCview.ipa
+
+The last build of FFmpeg, for this computer, is what lets `make test` run the H.264 tests; without it they are skipped.
 
 `TC` is the folder that holds them; the default is `../legacygram/toolchain`, a neighbouring checkout of the Legacygram
 project. The script was copied and adapted from Legacygram. **The Apple SDK is not included** in this repository, and
 you are responsible for your right to use it.
 
-    make test     # host tests of the protocol code (gcc, python3, zlib)
+    make test     # host tests of the protocol code (gcc, python3, zlib; FFmpeg for H.264)
     make check    # armv7+armv7s, minos 6.0, symbols, signature, Info.plist, resources, personal data
     make tools    # build/lginstall, the install helper
     make deb      # debs/*.deb, the Cydia package (needs dpkg-deb)
@@ -153,5 +182,6 @@ Or sideload `build/VNCview.ipa` with the tool you prefer (the signature is ad ho
 
 ## Licence
 
-GPL-3.0-or-later, see [LICENSE](LICENSE). Provided "as is", without warranty of any kind. The only library used besides
-the iOS frameworks is the system's zlib.
+GPL-3.0-or-later, see [LICENSE](LICENSE). Provided "as is", without warranty of any kind. Besides the iOS frameworks
+and the system's zlib the app contains FFmpeg's libavcodec and libavutil (LGPL-2.1-or-later), see
+[THIRD_PARTY.md](THIRD_PARTY.md). H.264 is covered by patents in some countries.

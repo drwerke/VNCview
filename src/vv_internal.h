@@ -34,6 +34,9 @@
 #define VV_RATE_SLOTS 16            // more than the 10 of one second
 #define VV_PROBES 8                 // our fences not answered yet that are remembered
 #define VV_RTT_KEEP 16              // more than the samples of 10 s
+#define VV_H264_MAX_BYTES (4u << 20) // one H.264 rectangle
+#define VV_H264_CONTEXTS 4           // decoders kept, one per rectangle
+#define VV_H264_MAX_ERRORS 3         // broken streams before H.264 is withdrawn
 
 // Bytes [r, w) of p are unread.
 typedef struct vv_buf {
@@ -53,6 +56,12 @@ typedef struct vv_zstream {
     z_stream z;
     int ready;
 } vv_zstream;
+
+typedef struct vv_h264_context {
+    void *dec; // NULL: free
+    int x, y, w, h;
+    uint32_t used;
+} vv_h264_context;
 
 typedef struct vv_rate {
     uint64_t slot; // time / VV_SLOT_US
@@ -102,6 +111,16 @@ struct vv_client {
     uint8_t *tmp;    // grow-only scratch (JPEG, cut text)
     size_t tmp_cap;
     vv_zstream zlib_stream, zrle_stream, tight_stream[4];
+
+    // H.264, network thread only (vv_dec_h264.c).
+    vv_h264_context h264_ctx[VV_H264_CONTEXTS];
+    uint32_t h264_clock;
+    int h264_on;          // the last SetEncodings offered it
+    int h264_offered;     // some SetEncodings did, so rectangles of it may arrive
+    int h264_disabled;    // withdrawn after errors
+    int h264_errors, h264_good, h264_skipped;
+    int h264_refresh;     // ask for the whole screen at the end of this update
+    int h264_renegotiate; // send SetEncodings again
 
     // Test hook: when n_encodings > 0 SetEncodings sends this list instead of the built-in one.
     const int32_t *test_encodings;
@@ -181,6 +200,13 @@ int vv_dec_hextile(vv_client *c, int x, int y, int w, int h);
 int vv_dec_zlib(vv_client *c, int x, int y, int w, int h);
 int vv_dec_tight(vv_client *c, int x, int y, int w, int h);
 int vv_dec_zrle(vv_client *c, int x, int y, int w, int h);
+
+// Drops every H.264 decoder.
+void vv_h264_reset(vv_client *c);
+// Decides whether H.264 is offered at the present screen size. Returns 1 if that changed.
+int vv_h264_update(vv_client *c);
+// Returns 1 if the rectangle was drawn, 0 if not, -1 on failure.
+int vv_dec_h264(vv_client *c, int x, int y, int w, int h);
 
 // Fill a rectangle of the framebuffer (lock held by the caller).
 static inline void vv_fill(vv_client *c, int x, int y, int w, int h, uint32_t pix)

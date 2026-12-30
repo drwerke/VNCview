@@ -8,6 +8,9 @@ typedef NS_ENUM(NSInteger, VVQuality) { VVQualityAuto, VVQualityHigh, VVQualityM
 // How touches drive the remote. Auto chooses from the desktop name. The values are saved: do not renumber.
 typedef NS_ENUM(NSInteger, VVTouchMode) { VVTouchModeAuto, VVTouchModeDesktop, VVTouchModeDirect };
 
+// H.264 video. The values are saved: do not renumber.
+typedef NS_ENUM(NSInteger, VVH264Mode) { VVH264ModeAuto, VVH264ModeOff };
+
 @interface VVServer : NSObject
 @property (nonatomic, copy) NSString *identifier;
 @property (nonatomic, copy) NSString *name;
@@ -17,6 +20,7 @@ typedef NS_ENUM(NSInteger, VVTouchMode) { VVTouchModeAuto, VVTouchModeDesktop, V
 @property (nonatomic) BOOL scaleToFit;
 @property (nonatomic) VVQuality quality;
 @property (nonatomic) VVTouchMode touchMode;
+@property (nonatomic) VVH264Mode h264;
 
 // YES when a server announcing this desktop name is to be driven by direct touch.
 - (BOOL)usesDirectTouchForDesktopName:(NSString *)name;

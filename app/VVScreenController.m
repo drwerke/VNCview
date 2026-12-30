@@ -624,9 +624,12 @@
         ? [NSString stringWithFormat:L(@"info.rtt"), stats.rtt_us / 1000.0, stats.rtt_min_us / 1000.0,
                                      stats.rtt_avg_us / 1000.0]
         : L(@"info.noRtt");
+    NSString *video = stats.h264 == VV_H264_HARDWARE ? [NSString stringWithFormat:L(@"info.h264Hardware"), stats.h264_ms]
+        : stats.h264 == VV_H264_SOFTWARE ? [NSString stringWithFormat:L(@"info.h264Software"), stats.h264_ms]
+        : L(stats.h264 == VV_H264_OFFERED ? @"info.h264Offered" : @"info.h264Off");
     _infoLabel.text = [NSString stringWithFormat:L(@"info.text"), _session.desktopName ?: [_server displayName],
                        [_server address], (int)size.width, (int)size.height, mode, (double)stats.fps,
-                       (double)stats.kbps, rtt, received];
+                       (double)stats.kbps, rtt, received, video];
 
     CGFloat max = self.view.bounds.size.width - 32;
     CGSize text = [_infoLabel sizeThatFits:CGSizeMake(max, CGFLOAT_MAX)];

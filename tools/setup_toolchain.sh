@@ -31,4 +31,5 @@ C=iPhoneOS9.3.sdk/usr/lib/system/libsystem_c.tbd
 for f in _memchr _memcmp _memcpy _memmove _memset _strchr _strcmp _strncmp; do
   grep -qE "[ ,]$f[ ,]" "$C" || sed -i "0,/symbols: *\[ /s//&$f, /" "$C"
 done
-echo "Ready: make TC=toolchain ipa"
+echo "Now the FFmpeg H.264 decoder (LGPL, see THIRD_PARTY.md): tools/build_ffmpeg.sh armv7 armv7s host"
+echo "Then: make TC=toolchain ipa"

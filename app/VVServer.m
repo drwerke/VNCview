@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VNCview contributors
 #import "VVServer.h"
+#include <stdio.h>
+#include <sys/sysctl.h>
 
 static NSString *const kServersKey = @"servers";
 
@@ -18,6 +20,26 @@ static BOOL VVParseNumber(NSString *s, BOOL display, int *port)
     if (n < 1 || n > 65535) return NO;
     *port = n;
     return YES;
+}
+
+// Largest remote screen for which H.264 is worth offering on this device: the choice has to be made before any
+// video, so also before knowing whether the hardware decoder can be used, and follows the software one.
+// Estimates from the measurements of docs/H264.md (iPad 4), not measured on these devices.
+static int VVH264MaxPixels(void)
+{
+    char machine[32] = "";
+    size_t size = sizeof(machine) - 1;
+    if (sysctlbyname("hw.machine", machine, &size, NULL, 0)) machine[0] = 0;
+    int major = 0, minor = 0;
+    if (sscanf(machine, "iPad%d,%d", &major, &minor) == 2) {
+        if (major == 2 && minor <= 4) return 640 * 960;    // iPad 2
+        if (major >= 2) return 1024 * 1024;                // iPad mini, iPad 3 and 4
+    } else if (sscanf(machine, "iPhone%d,%d", &major, &minor) == 2) {
+        if (major >= 4) return 1024 * 1024;                // iPhone 4S, 5
+    } else if (sscanf(machine, "iPod%d,%d", &major, &minor) == 2) {
+        if (major >= 5) return 1024 * 1024;
+    }
+    return 320 * 480;                                      // iPhone 3GS and 4, anything unknown
 }
 
 @implementation VVServer
@@ -55,6 +77,7 @@ static BOOL VVParseNumber(NSString *s, BOOL display, int *port)
         case VVQualityLow:    o.jpeg_quality = 2; o.compress_level = 9; break;
         case VVQualityAuto:   break;
     }
+    o.h264_max_pixels = _h264 == VVH264ModeOff ? 0 : VVH264MaxPixels();
     return o;
 }
 
@@ -113,6 +136,7 @@ static BOOL VVParseNumber(NSString *s, BOOL display, int *port)
         s.quality = [d[@"quality"] integerValue];
         NSInteger touch = [d[@"touch"] integerValue];   // absent in 0.1.0 entries: automatic
         s.touchMode = touch == VVTouchModeDesktop || touch == VVTouchModeDirect ? touch : VVTouchModeAuto;
+        s.h264 = [d[@"h264"] integerValue] == VVH264ModeOff ? VVH264ModeOff : VVH264ModeAuto;
         [out addObject:s];
     }
     return out;
@@ -124,7 +148,7 @@ static BOOL VVParseNumber(NSString *s, BOOL display, int *port)
     for (VVServer *s in servers)
         [a addObject:@{ @"id": s.identifier, @"name": s.name, @"host": s.host, @"port": @(s.port),
                         @"viewOnly": @(s.viewOnly), @"fit": @(s.scaleToFit), @"quality": @(s.quality),
-                        @"touch": @(s.touchMode) }];
+                        @"touch": @(s.touchMode), @"h264": @(s.h264) }];
     NSUserDefaults *u = [NSUserDefaults standardUserDefaults];
     [u setObject:a forKey:kServersKey];
     [u synchronize];

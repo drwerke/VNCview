@@ -2,6 +2,7 @@
 // Copyright (C) 2026 VNCview contributors
 #import "VVSession.h"
 #import <ImageIO/ImageIO.h>
+#include "vv_h264.h"
 
 #define VV_CONNECT_TIMEOUT 15
 // Redraws happen at the end of each server frame. An update slower than this is shown as it arrives.
@@ -76,6 +77,7 @@ static int cbDecodeJPEG(void *ctx, const uint8_t *data, size_t len, uint32_t *ds
     int _port;
     NSString *_password;
     vv_options _options;
+    vv_h264_chain _h264;                // decoders of this connection, used by the network thread
     vv_client *_client;                 // created and freed on the main thread
     dispatch_semaphore_t _finished;
     BOOL _threadStarted;
@@ -117,6 +119,13 @@ static int cbDecodeJPEG(void *ctx, const uint8_t *data, size_t len, uint32_t *ds
         .cut_text = cbCutText,
         .decode_jpeg = cbDecodeJPEG,
     };
+    // Hardware while it can be had (not in the app sandbox), otherwise software.
+    _h264.preferred = vv_h264_hardware();
+    _h264.fallback = vv_h264_software();
+    if (_h264.fallback) {
+        cb.h264 = &vv_h264_chain_decoder;
+        cb.h264_ctx = &_h264;
+    }
     _client = vv_client_new(&cb, &_options);
     if (!_client) {
         dispatch_async(dispatch_get_main_queue(), ^{

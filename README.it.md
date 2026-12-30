@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later
      Copyright (C) 2026 VNCview contributors -->
-# VNCview 0.3.0
+# VNCview 0.4.0
 
 <img src="res/artwork.png" width="128" alt="Icona di VNCview">
 
@@ -13,18 +13,46 @@ Versione inglese: [README.md](README.md).
 Dispositivi armv7 e armv7s con iOS 6, con jailbreak e AppSync Unified: iPhone 3GS, 4, 4S, 5; iPad 2, 3, 4; iPad mini
 (1ª generazione). Un solo pacchetto per iPhone e iPad. Niente arm64, niente armv6.
 
-**La 0.3.0 è una delle prime pre-release.** "Si compila" e "supera i test sul computer" non vuol dire che una funzione sia
+**La 0.4.0 è una delle prime pre-release.** "Si compila" e "supera i test sul computer" non vuol dire che una funzione sia
 stata provata su un dispositivo: si consideri non provata, salvo indicazione nel [changelog](CHANGELOG.md).
 
 ## Funzioni
 
 - RFB 3.3, 3.7 e 3.8 (il 3.889 di Apple è trattato come 3.8).
 - Codifiche: Tight (anche JPEG), ZRLE, Hextile, Zlib, RRE, CopyRect, Raw; cambio di dimensione del desktop.
+- Video H.264 (Open H.264, codifica 50, come lo mandano iVNC e TigerVNC): vedi sotto.
 - Autenticazione VNC con password (e server senza autenticazione). Le password stanno nel Portachiavi.
 - Puntatore remoto col tocco, con modalità trackpad; zoom e spostamento.
 - Tastiera a schermo con i tasti speciali (Esc, Tab, Ctrl, Alt, Cmd/Super, frecce, tasti funzione...).
 - Appunti di testo (Latin-1, come prevede il protocollo).
 - Interfaccia per iPhone e iPad; italiano e inglese.
+
+## H.264
+
+**Non ancora provato nell'app su un dispositivo.** Per i server che mandano il movimento in H.264, come iVNC su un
+dispositivo con codificatore hardware: molti meno dati di Tight durante lo scorrimento, cosa che conta soprattutto su
+Wi-Fi lento o tunnel SSH.
+
+- Ogni server ha l'impostazione **Video H.264**: *Automatico* (predefinito) o *No*.
+- *Automatico* lo offre solo per gli schermi remoti che il dispositivo dovrebbe riuscire a seguire: fino a 1024x1024
+  pixel (quindi un iPad 768x1024) su iPad 3, 4, mini, iPhone 4S e 5; fino a 640x960 su iPad 2; fino a 320x480 su
+  iPhone 3GS e 4. Sono stime ricavate da misure fatte solo su un iPad 4. Gli schermi più grandi ricevono Tight o ZRLE
+  come prima.
+- **Decodifica hardware solo con l'installazione da Cydia**: il VideoToolbox privato di iOS 6 è rifiutato nel sandbox
+  delle app, dove gira la copia AppSync (.ipa). Lì, e ovunque fallisca, decodifica FFmpeg in software.
+- Un flusso guasto non chiude mai la connessione: si richiede di nuovo lo schermo e, dopo errori ripetuti, l'H.264 viene
+  ritirato e il server continua con le altre codifiche.
+- Il riquadro Informazioni mostra il decoder in uso (hardware, software, no) e i millisecondi per fotogramma.
+
+Misure su un iPad 4 (iOS 6.1.3) con prove da riga di comando dello stesso codice di decodifica, per fotogramma
+768x1024, decodifica più scrittura nel framebuffer, senza rete né disegno a schermo:
+
+| contenuto | hardware | software |
+|---|---|---|
+| pagina che scorre | 16 ms (circa 2 ms di CPU) | 10 ms |
+| due terzi dello schermo che cambiano (6 Mbit/s) | 16 ms (circa 2 ms di CPU) | 23 ms |
+
+A 320x480 il software impiega 2–5 ms. È stato misurato solo l'iPad 4.
 
 ## Gesti
 
@@ -88,8 +116,8 @@ sono fatti per funzionare insieme:
   clic per il multitasking) e **Standby** (tasto centrale).
 - Il pulsante Informazioni apre un riquadro con fotogrammi/s, KB/s e round trip di rete (misurato con i Fence RFB),
   aggiornato ogni secondo: serve a vedere con cosa lavora l'impostazione `Network` "auto" di iVNC.
-- Codifiche: quelle software di iVNC (Tight con JPEG, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw). L'H.264 di iVNC va solo
-  ai visori che lo chiedono; VNCview non lo chiede, quindi riceve Tight o ZRLE.
+- Codifiche: l'H.264 di iVNC mentre lo schermo si muove (vedi [H.264](#h264); non ancora provato con un dispositivo),
+  e altrimenti quelle software (Tight con JPEG, ZRLE, Hextile, Zlib, RRE, CopyRect, Raw).
 - Provato: interoperabilità con pixel identici con iVNC compilato per PC in `make test`; un iPhone 3GS visto da un iPad 4.
 - Velocità: VNCview offre Fence e ContinuousUpdates, quindi iVNC manda gli aggiornamenti senza aspettare ogni volta
   una richiesta. **Usa iVNC 0.1.3 o successivo** (la sua impostazione `Network` "auto" regola la finestra di flusso sul
@@ -111,17 +139,21 @@ sono fatti per funzionare insieme:
 
 ## Compilazione (Linux x86_64)
 
-Servono una toolchain incrociata in stile Theos (`linux/iphone`) e l'SDK iPhoneOS 9.3. zlib è quella dell'SDK; non ci
-sono altre librerie.
+Servono una toolchain incrociata in stile Theos (`linux/iphone`) e l'SDK iPhoneOS 9.3. zlib è quella dell'SDK; l'unica
+altra libreria è il decoder H.264 di FFmpeg (vedi [THIRD_PARTY.md](THIRD_PARTY.md)), compilato dalla versione ufficiale.
 
     tools/setup_toolchain.sh        # scarica circa 100 MB e li verifica; in toolchain/
+    TC=toolchain tools/build_ffmpeg.sh   # FFmpeg per armv7, armv7s e questo computer
     make TC=toolchain ipa           # build/VNCview.ipa
+
+L'ultima compilazione di FFmpeg, quella per questo computer, permette a `make test` di provare l'H.264; senza, quei test
+vengono saltati.
 
 `TC` è la cartella che li contiene; il valore predefinito è `../legacygram/toolchain`, una copia del progetto
 Legacygram a fianco. Lo script è copiato e adattato da Legacygram. **L'SDK Apple non è incluso** in questo repository,
 e la responsabilità di poterlo usare è di chi compila.
 
-    make test     # test del protocollo sul computer (gcc, python3, zlib)
+    make test     # test del protocollo sul computer (gcc, python3, zlib; FFmpeg per l'H.264)
     make check    # armv7+armv7s, minos 6.0, simboli, firma, Info.plist, risorse, dati personali
     make tools    # build/lginstall, il programma che installa
     make deb      # debs/*.deb, il pacchetto Cydia (serve dpkg-deb)
@@ -156,4 +188,5 @@ Oppure installare `build/VNCview.ipa` con lo strumento preferito (la firma è ad
 ## Licenza
 
 GPL-3.0-or-later, vedi [LICENSE](LICENSE). Fornito "così com'è", senza garanzie di alcun tipo. Oltre ai framework di
-iOS l'unica libreria usata è la zlib di sistema.
+iOS e alla zlib di sistema, l'app contiene libavcodec e libavutil di FFmpeg (LGPL-2.1 o successiva), vedi
+[THIRD_PARTY.md](THIRD_PARTY.md). In alcuni paesi l'H.264 è coperto da brevetti.

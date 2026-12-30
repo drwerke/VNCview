@@ -21,6 +21,7 @@ enum {
     ENC_ZLIB = 6,
     ENC_TIGHT = 7,
     ENC_ZRLE = 16,
+    ENC_H264 = 50,
     ENC_QUALITY_0 = -32,
     ENC_DESKTOP_SIZE = -223,
     ENC_LAST_RECT = -224,
@@ -49,6 +50,7 @@ void vv_options_default(vv_options *o)
     o->jpeg_quality = 6;
     o->compress_level = 6;
     o->flow_control = 1;
+    o->h264_max_pixels = 0;
 }
 
 vv_client *vv_client_new(const vv_callbacks *cb, const vv_options *opt)
@@ -89,6 +91,7 @@ void vv_client_free(vv_client *c)
         return;
     if (c->fd >= 0)
         close(c->fd);
+    vv_h264_reset(c);
     for (int i = 0; i < 2; i++)
         if (c->wake[i] >= 0)
             close(c->wake[i]);
@@ -505,9 +508,14 @@ static void send_formats(vv_client *c)
     // SetPixelFormat: 32 bpp, depth 24, little endian, true colour, max 255, shifts 16/8/0.
     static const uint8_t format[20] = {0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0};
     vv_send(c, format, sizeof(format), NULL, 0, 0);
+}
 
+static void send_encodings(vv_client *c)
+{
     int32_t list[16];
     int n = 0;
+    if (c->h264_on)
+        list[n++] = ENC_H264;
     list[n++] = ENC_TIGHT;
     list[n++] = ENC_ZRLE;
     list[n++] = ENC_HEXTILE;
@@ -558,6 +566,8 @@ int vv_client_handshake(vv_client *c, const char *password)
     if (read_name(c, name_len) || resize_fb(c, w, h))
         return -1;
     send_formats(c);
+    vv_h264_update(c);
+    send_encodings(c);
     request_update(c, 0, 0);
     pthread_mutex_lock(&c->out_lock);
     c->ready = 1;
@@ -573,7 +583,12 @@ static int desktop_size(vv_client *c, uint32_t w, uint32_t h, int *resized)
     if (w == (uint32_t)c->width && h == (uint32_t)c->height)
         return 0;
     *resized = 1;
-    return resize_fb(c, w, h);
+    vv_h264_reset(c); // before the resize callback: the rectangles are gone
+    if (resize_fb(c, w, h))
+        return -1;
+    if (vv_h264_update(c))
+        c->h264_renegotiate = 1;
+    return 0;
 }
 
 static int framebuffer_update(vv_client *c)
@@ -625,6 +640,16 @@ static int framebuffer_update(vv_client *c)
         case ENC_ZLIB: rc = vv_dec_zlib(c, x, y, w, h); break;
         case ENC_TIGHT: rc = vv_dec_tight(c, x, y, w, h); break;
         case ENC_ZRLE: rc = vv_dec_zrle(c, x, y, w, h); break;
+        case ENC_H264:
+            if (!c->h264_offered)
+                return vv_fail(c, VV_ERR_PROTOCOL, "H.264 was not asked for");
+            rc = vv_dec_h264(c, x, y, w, h);
+            if (rc < 0)
+                return -1;
+            if (!rc)
+                continue; // nothing drawn
+            rc = 0;
+            break;
         default: return vv_fail(c, VV_ERR_PROTOCOL, "Unknown encoding %d", (int)enc);
         }
         if (rc)
@@ -644,9 +669,17 @@ static int framebuffer_update(vv_client *c)
     c->stats.busy_us += total > waited ? total - waited : 0;
     pthread_mutex_unlock(&c->out_lock);
 
+    int refresh = c->h264_refresh;
+    c->h264_refresh = 0;
+    if (c->h264_renegotiate) {
+        c->h264_renegotiate = 0;
+        send_encodings(c); // before the request that follows
+    }
     if (resized) {
         if (c->continuous)
             enable_continuous(c); // first: a server may drop pending requests here
+        request_update(c, 0, 0);
+    } else if (refresh) {
         request_update(c, 0, 0);
     } else if (!c->continuous && c->lockstep) {
         request_update(c, 1, 0);
@@ -736,6 +769,7 @@ int vv_client_run(vv_client *c)
             break;
         }
     }
+    vv_h264_reset(c); // the decoders are large and of no more use
     vv_stopped(c); // a stop request wins over the errors it may have caused
     pthread_mutex_lock(&c->out_lock);
     c->ready = 0;
